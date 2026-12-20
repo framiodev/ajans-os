@@ -214,7 +214,7 @@ export const SEED_RECIPES = [
     items: [
       { type: 'bg', name: 'BG_Base', color: 'bg' },
       { type: 'image', name: 'Visual_Hero', when: 'hero', optional: true, group: 'Visual' },
-      { type: 'gradient', name: 'Visual_Scrim', when: 'hero', color: 'bg', angle: 90, opacityStart: 0, opacityEnd: 88, group: 'Visual' },
+      { type: 'gradient', name: 'Visual_Scrim', when: 'hero', color: 'bg', angle: -90, opacityStart: 0, opacityEnd: 88, group: 'Visual' },
       { type: 'rect', name: 'Visual_Top_Scrim', when: 'hero', x: 'left', w: 'full', h: 220, color: 'bg', opacity: 45, anchor: { top: 0 }, group: 'Visual' },
       { type: 'ellipse', name: 'Visual_Orb_A', when: '!hero', cx: { default: 0.8, story: 0.8, linkedin: 0.8 }, cy: { default: 0.3, story: 0.3, linkedin: 0.5 }, d: { default: 0.8, linkedin: 1 }, color: 'accentOnBg', opacity: 12, group: 'Visual' },
       { type: 'text', name: 'Brand_Logo', bind: 'brand.name', upper: true, size: 30, bold: true, tracking: 220, color: 'fg', anchor: { topFrac: TOP }, group: 'Header' },
