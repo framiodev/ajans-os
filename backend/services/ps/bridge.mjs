@@ -33,7 +33,7 @@ export const OPS = {
   // Görsel yerleştirir (kapla/cover). Yalnızca isteğe bağlı adım olarak kullanılır.
   'layer.image': a => name(a.name) && str(a.path, 500) && /\.(png|jpe?g|webp)$/i.test(a.path)
     && num(a.x, -8000, 8000) && num(a.y, -8000, 8000) && num(a.w, 1, 8000) && num(a.h, 1, 8000),
-  // Kanvası kaplayan renk geçişi (scrim). angle: 90 = alttan üste.
+  // Kanvası kaplayan renk geçişi (scrim). Photoshop açısı: 90 = alttan üste (başlangıç altta), -90 = yukarıdan aşağı. Alt perde için -90.
   'shape.gradient': a => name(a.name) && COLOR.test(a.color || '') && opt(a.angle, v => num(v, -360, 360))
     && opt(a.opacityStart, v => num(v, 0, 100)) && opt(a.opacityEnd, v => num(v, 0, 100)),
   'shape.arrow': a => name(a.name) && num(a.w, 8, 2000) && num(a.x, -8000, 8000) && num(a.y, -8000, 8000)
