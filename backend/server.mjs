@@ -542,8 +542,9 @@ app.get('/api/calendars/:id', (req, res) => {
   const cal = getCalendar(req.params.id);
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
   const row = brandRow(cal.brandId);
-  const photos = row ? vault.scan(brandVaultDir(row)).photos : [];
-  const { jobs, skipped } = planJobs(cal, { photos });
+  const scanned = row ? vault.scan(brandVaultDir(row)) : { photos: [], generated: [] };
+  const photos = scanned.photos;
+  const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated });
   const done = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
   res.json({ ok: true, calendar: cal, brandReady: !!row, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
 });
@@ -554,8 +555,9 @@ app.post('/api/calendars/:id/run', (req, res) => {
   if (![...calJobs.values()].every(j => j.state !== 'running')) return res.status(409).json({ ok: false, error: 'Calisan bir takvim uretimi var' });
   const { itemIds, formats, provided, onlyMissing, refresh } = req.body || {};
   const row = ensureCalendarBrand(cal);
-  const photos = vault.scan(brandVaultDir(row)).photos;
-  const { jobs, skipped } = planJobs(cal, { photos, provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
+  const scanned = vault.scan(brandVaultDir(row));
+  const photos = scanned.photos;
+  const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
   const have = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
   const todo = refresh ? jobs.filter(j => !have.has(j.base) || needsRefresh(j, readManifest(j.base))) : onlyMissing ? jobs.filter(j => !have.has(j.base)) : jobs;
   const jobId = crypto.randomBytes(4).toString('hex');
@@ -566,7 +568,7 @@ app.post('/api/calendars/:id/run', (req, res) => {
     for (const j of todo) {
       try {
         const r = await generateOne({ brand_id: cal.brandId, copy: j.copy, format: j.format, recipe: j.recipe, heroImagePath: j.heroImagePath, base: j.base });
-        fs.writeFileSync(manifestPath(j.base), JSON.stringify({ recipe: j.recipe, heroPath: j.heroImagePath || '', draft: j.draft, at: new Date().toISOString() }));
+        fs.writeFileSync(manifestPath(j.base), JSON.stringify({ recipe: j.recipe, heroPath: j.heroImagePath || '', ai: j.ai, draft: j.draft, at: new Date().toISOString() }));
         job.results.push({ id: j.id, format: j.format, ok: true, draft: j.draft, psdPath: r.psdPath, pngPath: r.pngPath, lintOk: r.lint.ok, failed: r.lint.criticalFailed || [], warnings: [...j.warnings, ...r.warnings] });
       } catch (err) {
         job.results.push({ id: j.id, format: j.format, ok: false, error: err.message });

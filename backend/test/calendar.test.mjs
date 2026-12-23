@@ -61,3 +61,23 @@ test('her iş geçerli Photoshop işlemleri üretir (tüm formatlar)', () => {
     assert.ok(j.base.length <= 40, j.base);
   }
 });
+
+test('sahne brief: oran, metin bölgesi ve dosya adı tarife göre üretilir', async () => {
+  const { buildSceneBrief } = await import('../services/sceneBrief.mjs');
+  const item = cal.items.find(i => i.id === 'k02');
+  const b = buildSceneBrief({ item, format: 'story', recipe: item.recipe, brand: { primary_color: '#C8102E', accent_color: '#FFFFFF' } });
+  assert.equal(b.aspect, '9:16');
+  assert.match(b.prompt, /lower 40%/);
+  assert.match(b.prompt, /no license plate/);
+  assert.equal(b.fileName, 'k02-story-sahne.png');
+  assert.equal(buildSceneBrief({ item: cal.items.find(i => i.id === 'k01') }), null);
+});
+
+test('üretilen sahne görseli kalem kimliğiyle eşleşir ve yapay zekâ olarak işaretlenir', () => {
+  const generated = [{ name: 'k02-post-sahne.png', fullPath: '/v/generated/k02-post-sahne.png' }];
+  const jobs = planJobs(cal, { generated, itemIds: ['k02'] }).jobs;
+  assert.equal(jobs.find(j => j.format === 'post').heroImagePath, '/v/generated/k02-post-sahne.png');
+  assert.ok(jobs.find(j => j.format === 'post').ai);
+  assert.ok(jobs.find(j => j.format === 'story').heroImagePath, 'story için de aynı kalem görseli kullanılır');
+  assert.ok(jobs[0].brief && jobs[0].brief.prompt);
+});

@@ -2,6 +2,7 @@
 import path from 'node:path';
 import kale202701 from './calendars/kale-2027-01.mjs';
 import { searchVaultPhotos } from './imageProvider.mjs';
+import { buildSceneBrief } from './sceneBrief.mjs';
 import { safeSegment } from '../security.mjs';
 
 export const CALENDARS = { [kale202701.id]: kale202701 };
@@ -23,22 +24,26 @@ export function baseName(calendar, item, format) {
 // Çıktı: her (kalem × format) için bir iş. Görsel yalnızca marka klasöründeki fotoğraflardan seçilir.
 // Çıktı: her (kalem × format) için bir iş. Eksik bilgi (fiyat/izin) üretimi durdurmaz: iş "taslak" olarak üretilir
 // ve bilgi gelince yenilenir. Fotoğraf yoksa fotoğrafsız tasarım üretilir; sonradan fotoğraf gelirse düzen fotoğraflı tarife geçer.
-export function planJobs(calendar, { photos = [], provided = {}, itemIds, formats } = {}) {
+export function planJobs(calendar, { photos = [], generated = [], provided = {}, itemIds, formats } = {}) {
   const jobs = [];
   for (const item of calendar.items) {
     if (itemIds?.length && !itemIds.includes(item.id)) continue;
     const miss = missingNeeds(item, provided);
     for (const format of item.formats) {
       if (!FORMATS_OK.has(format) || (formats?.length && !formats.includes(format))) continue;
-      const hero = item.photoQuery ? searchVaultPhotos(photos, item.photoQuery, 1)[0] : null;
+      // Önce bu kalem için üretilmiş sahne görseli (dosya adı kalem kimliğiyle başlar), sonra gerçek fotoğraf eşleşmesi.
+      const gen = generated.find(a => new RegExp(`^${item.id}[-_.]`, 'i').test(a.name) && (a.name.toLowerCase().includes(format) || !/-(post|story|square)-/i.test(a.name)))
+        || generated.find(a => new RegExp(`^${item.id}[-_.]`, 'i').test(a.name));
+      const hero = gen ? { path: gen.fullPath, name: gen.name, ai: true } : (item.photoQuery ? searchVaultPhotos(photos, item.photoQuery, 1)[0] : null);
       const copy = { ...item.copy };
       const warnings = [];
       let recipe = item.recipe;
       if (provided.price && recipe === 'kampanya-fiyat') copy.price = String(provided.price);
       if (hero && !HERO_RECIPES.has(recipe)) { recipe = 'foto-hero'; warnings.push(`Fotoğraf geldiği için düzen ${item.recipe} yerine foto-hero oldu.`); }
-      if (item.photoQuery && !hero) warnings.push('Marka klasöründe uygun fotoğraf yok; fotoğrafsız düzen kullanıldı. Fotoğraf eklenince "Fotoğrafları uygula" ile yenilenir.');
+      if (hero?.ai) warnings.push('YAPAY ZEKÂ görseli: paylaşırken yapay zekâ etiketi kullanın.');
+      if ((item.photoQuery || item.scene) && !hero) warnings.push('Marka klasöründe uygun fotoğraf yok; fotoğrafsız düzen kullanıldı. Fotoğraf eklenince "Fotoğrafları uygula" ile yenilenir.');
       if (miss.length) warnings.push(`TASLAK — yayınlamadan önce onay gerekli: ${miss.join(', ')}.`);
-      jobs.push({ id: item.id, date: item.date, pillar: item.pillar, format, recipe, copy, heroImagePath: hero?.path || undefined, heroName: hero?.name, draft: miss, base: baseName(calendar, item, format), warnings });
+      jobs.push({ id: item.id, date: item.date, pillar: item.pillar, format, recipe, copy, heroImagePath: hero?.path || undefined, heroName: hero?.name, ai: !!hero?.ai, brief: item.scene ? buildSceneBrief({ item, format, recipe: item.recipe, brand: {} }) : null, draft: miss, base: baseName(calendar, item, format), warnings });
     }
   }
   return { jobs, skipped: [] };
