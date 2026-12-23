@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[] };
+type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[]; ai?: boolean; brief?: { prompt: string; aspect: string; fileName: string; sourceHint: string; checklist: string[]; saveAs: string; labelNote: string } | null };
 type Plan = { ok: boolean; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
 type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
 
@@ -78,6 +78,19 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
               {jobs[0].heroName && <span className="text-zinc-500">foto: {jobs[0].heroName}</span>}
               <button onClick={() => run([jobs[0].id])} className="ml-auto text-indigo-400 hover:underline cursor-pointer">üret</button>
             </div>
+            {jobs.map(j => j.brief && (
+              <details key={j.format + 'b'} className="mt-2 rounded-lg bg-zinc-950/60 p-2">
+                <summary className="cursor-pointer text-indigo-300">Sahne brief'i ({j.format}, {j.brief.aspect}){j.ai ? ' · görsel yüklendi' : ''}</summary>
+                <div className="mt-2 space-y-2 text-zinc-300">
+                  <div className="whitespace-pre-wrap rounded bg-zinc-900 p-2 text-[11px]">{j.brief.prompt}</div>
+                  <button onClick={() => { navigator.clipboard?.writeText(j.brief!.prompt); notify('Brief kopyalandı.'); }} className="text-indigo-400 hover:underline cursor-pointer">Brief'i kopyala</button>
+                  <div className="text-zinc-400">{j.brief.sourceHint}</div>
+                  <ul className="list-disc pl-4 text-zinc-400">{j.brief.checklist.map(c => <li key={c}>{c}</li>)}</ul>
+                  <div className="text-amber-300">{j.brief.saveAs}</div>
+                  <div className="text-zinc-500">{j.brief.labelNote}</div>
+                </div>
+              </details>
+            ))}
             {jobs.some(j => j.warnings.length > 0) && <div className="mt-1 text-amber-400">{jobs[0].warnings[0]}</div>}
           </div>
         ))}
