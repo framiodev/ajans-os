@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[]; caption?: string; ai?: boolean; brief?: { prompt: string; aspect: string; fileName: string; sourceHint: string; checklist: string[]; saveAs: string; labelNote: string } | null };
 type Readiness = { score: number; total: number; items: { key: string; label: string; ok: boolean; hint: string }[] };
-type Plan = { ok: boolean; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
+type Plan = { ok: boolean; vaultInfo?: { brandId: string; brandName: string; logos: string[]; photos: string[]; primary: string } | null; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
 type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
 
 const CAL = 'kale-2027-01';
@@ -99,6 +99,15 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
       </div>
 
       <PromptMaker notify={notify} seed={seed} />
+
+      {plan.vaultInfo && (
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-zinc-300">
+          <div className="font-semibold text-zinc-200">Kullanılan marka klasörü: {plan.vaultInfo.brandName} <span className="font-normal text-zinc-500">({plan.vaultInfo.brandId})</span></div>
+          <div className={plan.vaultInfo.logos.length ? 'text-emerald-400' : 'text-amber-400'}>Logo: {plan.vaultInfo.logos.length ? plan.vaultInfo.logos.join(', ') : 'bulunamadı — .png olarak Marka Kiti > Logo klasörüne yükleyin'}</div>
+          <div className={plan.vaultInfo.photos.length ? 'text-emerald-400' : 'text-amber-400'}>Fotoğraf: {plan.vaultInfo.photos.length ? `${plan.vaultInfo.photos.length} adet (${plan.vaultInfo.photos.slice(0, 6).join(', ')})` : 'bulunamadı'}</div>
+          <div className="text-zinc-400">Ana renk: {plan.vaultInfo.primary || 'kitte yok (varsayılan kullanılır)'}</div>
+        </div>
+      )}
 
       {plan.readiness && (
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
