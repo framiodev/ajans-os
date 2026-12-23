@@ -31,6 +31,7 @@ import { researchBrand } from './services/brandResearch.mjs';
 import { analyzeReference, compareWithReference } from './services/referenceAnalyzer.mjs';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { buildServer as buildMcpServer } from './mcp/mcpServer.mjs';
+import { getTunnelStatus, startTunnel, stopTunnel } from './services/tunnel.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -591,6 +592,10 @@ app.post('/mcp', async (req, res) => {
     if (!res.headersSent) res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+app.get('/api/tunnel/status', (_req, res) => res.json({ ok: true, ...getTunnelStatus(), token: BRIDGE_TOKEN }));
+app.post('/api/tunnel/start', (_req, res) => res.json({ ok: true, ...startTunnel(PORT), token: BRIDGE_TOKEN }));
+app.post('/api/tunnel/stop', (_req, res) => res.json({ ok: true, ...stopTunnel(), token: BRIDGE_TOKEN }));
 
 app.get('/api/recipes', (_req, res) => res.json(listRecipes()));
 

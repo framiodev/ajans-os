@@ -1,6 +1,7 @@
 import PsCalendar from './PsCalendar';
 import BrandResearchPanel from './components/BrandResearchPanel';
 import ReferenceStudioPanel, { ReferenceItem } from './components/ReferenceStudioPanel';
+import RemoteTunnelCard from './components/RemoteTunnelCard';
 import { useEffect, useState } from 'react';
 import {
   Layers,
@@ -1260,6 +1261,7 @@ export default function App() {
         {view === 'integrations' && (
           <div className="flex-1 p-6 overflow-y-auto">
             <div className="max-w-xl bg-zinc-900/50 border border-zinc-800 rounded-xl p-5 space-y-4 text-xs">
+              <RemoteTunnelCard notify={notify} />
               <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-2">
                 <div className="font-semibold">Photoshop Köprüsü (UXP eklentisi)</div>
                 <div className={psStatus.connected ? 'text-emerald-400' : 'text-zinc-400'}>
