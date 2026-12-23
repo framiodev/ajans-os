@@ -81,3 +81,23 @@ test('üretilen sahne görseli kalem kimliğiyle eşleşir ve yapay zekâ olarak
   assert.ok(jobs.find(j => j.format === 'story').heroImagePath, 'story için de aynı kalem görseli kullanılır');
   assert.ok(jobs[0].brief && jobs[0].brief.prompt);
 });
+
+test('açıklama: başlık, fayda, CTA bloğu ve kit hashtag’leri', async () => {
+  const { buildCaption } = await import('../services/calendar.mjs');
+  const c = buildCaption(cal.items.find(i => i.id === 'k09'), { contact: { phone: '0850 811 59 59', web: 'kaleseyahat.com.tr' }, hashtags: ['#Kaleyiz'] });
+  assert.match(c, /Bursa mı\? İzmir mi\?/);
+  assert.match(c, /📞 0850 811 59 59/);
+  assert.match(c, /#Kaleyiz$/);
+});
+
+test('kit hazırlığı: eksik materyali söyler, tam olunca geçer', async () => {
+  const { kitReadiness, sanitizeKit } = await import('../services/brandVault.mjs');
+  const kit = sanitizeKit({ fontHeading: 'Montserrat', colors: { primary: '#C8102E', accent: '#FFFFFF' }, tone: 'samimi', contact: { phone: '1', web: 'a.com' }, references: [{ handle: '@varanturkiye' }], hashtags: ['Kaleyiz'] });
+  assert.deepEqual(kit.hashtags, ['#Kaleyiz']);
+  assert.equal(kit.references[0].handle, 'varanturkiye');
+  const r0 = kitReadiness(kit, { logo: [], fonts: [], photos: [] });
+  assert.ok(!r0.items.find(i => i.key === 'logo').ok && !r0.items.find(i => i.key === 'vehicles').ok);
+  const mk = n => ({ name: n });
+  const full = kitReadiness(kit, { logo: [mk('a.png'), mk('b.png')], fonts: [mk('m.ttf')], photos: ['otobus-1', 'otobus-2', 'otobus-3', 'otobus-4', 'otobus-5', 'bursa-kis', 'izmir-1', 'uludag-1'].map(n => mk(n + '.jpg')) });
+  assert.equal(full.score, full.total);
+});
