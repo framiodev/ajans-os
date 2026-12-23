@@ -101,3 +101,14 @@ test('kit hazırlığı: eksik materyali söyler, tam olunca geçer', async () =
   const full = kitReadiness(kit, { logo: [mk('a.png'), mk('b.png')], fonts: [mk('m.ttf')], photos: ['otobus-1', 'otobus-2', 'otobus-3', 'otobus-4', 'otobus-5', 'bursa-kis', 'izmir-1', 'uludag-1'].map(n => mk(n + '.jpg')) });
   assert.equal(full.score, full.total);
 });
+
+test('serbest prompt: Türkçe açıklama, kompozisyon bölgesi, araç yan cümlesi ve sözlük', async () => {
+  const { buildFreeBrief, roughTranslate } = await import('../services/sceneBrief.mjs');
+  assert.deepEqual(roughTranslate("Uludağ'da karlı yol, çam ormanı, gün batımı").sort(), ['Uludağ mountain', 'forest', 'pine', 'road', 'snowy', 'sunset'].sort());
+  const a = buildFreeBrief({ description: "Uludağ'da karlı yol, gün batımı", format: 'story', recipe: 'foto-hero' });
+  assert.match(a.prompt, /9:16/); assert.match(a.prompt, /lower 40%/); assert.match(a.prompt, /Scenery only/);
+  assert.match(a.prompt, /karlı yol/);
+  const b = buildFreeBrief({ description: 'otogarda otobüs', withVehicle: true, kit: { colors: { primary: '#C8102E' } } });
+  assert.match(b.prompt, /reference photo/); assert.match(b.prompt, /#C8102E/);
+  assert.equal(buildFreeBrief({ description: '  ' }), null);
+});

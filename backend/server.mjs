@@ -20,6 +20,7 @@ import { parseRevision, pickLayer } from './services/ps/revise.mjs';
 import { selfTestOps, SELFTEST_NOTES } from './services/ps/selftest.mjs';
 import * as vault from './services/brandVault.mjs';
 import { safeFormat, safeSegment } from './security.mjs';
+import { buildFreeBrief } from './services/sceneBrief.mjs';
 import { listCalendars, getCalendar, planJobs, needsRefresh } from './services/calendar.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -555,6 +556,16 @@ const KALE_KIT = {
   ctaPhrases: ['Bilet Al', 'Rotanı Seç', 'Yorumla', 'Bizi Tanıyın'],
   notes: 'Renk kodları tahminidir: resmî kırmızıyı girin. Logo (açık/koyu) ve font dosyaları eklenmeli.'
 };
+// Serbest metinden Firefly prompt'u (tasarımda eksik görsel için)
+app.post('/api/prompts/scene', (req, res) => {
+  const { description, format, recipe, withVehicle, brand_id } = req.body || {};
+  const row = brand_id ? brandRow(String(brand_id)) : null;
+  const kit = row ? vault.readKit(brandVaultDir(row)) : {};
+  const brief = buildFreeBrief({ description, format: safeFormat(format), recipe: typeof recipe === 'string' ? recipe : undefined, withVehicle: !!withVehicle, kit, brand: row || {} });
+  if (!brief) return res.status(400).json({ ok: false, error: 'Ne istediğinizi yazın.' });
+  res.json({ ok: true, brief });
+});
+
 const calJobs = new Map();
 const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
 const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
