@@ -24,6 +24,8 @@ import { safeFormat, safeSegment } from './security.mjs';
 import { buildFreeBrief } from './services/sceneBrief.mjs';
 import { planJobs, needsRefresh, normalizeCalendar } from './services/calendar.mjs';
 import { createCalendarStore } from './services/calendarStore.mjs';
+import { planFromText, applyEdits } from './services/calendarPlanner.mjs';
+import { aiStatus, researchCalendar, tagPhoto } from './services/aiPlanner.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -553,6 +555,55 @@ const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
 const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
 
 app.get('/api/calendars', (_req, res) => res.json(calendars.list()));
+app.get('/api/ai/status', (_req, res) => res.json(aiStatus()));
+
+// Taslak: mode "text" (yazıdan, API'siz) ya da "ai" (araştıran yapay zekâ). Kaydetmez; kullanıcı onaylayınca POST /api/calendars ile kaydedilir.
+app.post('/api/calendars/draft', async (req, res) => {
+  try {
+    const { mode, brief, month, brandId } = req.body || {};
+    const row = brandId ? brandRow(String(brandId)) : null;
+    if (!row) return res.status(400).json({ ok: false, error: 'Önce bir marka seçin.' });
+    const dir = brandVaultDir(row), kit = vault.readKit(dir), recipeIds = knownRecipeIds();
+    if (mode === 'ai') {
+      const sc = vault.scan(dir), photos = vault.withTags(dir, sc.photos);
+      const photoSummary = photos.length ? [`${photos.length} fotoğraf`, ...photos.filter(p => p.tagInfo).slice(0, 10).map(p => p.tagInfo.subject)] : [];
+      const r = await researchCalendar({ brand: row, kit, brief: String(brief || ''), month: /^\d{4}-\d{2}$/.test(month || '') ? month : '', recipes: listRecipes(), photoSummary, brandId: row.id, knownRecipes: recipeIds });
+      return res.json({ ok: true, mode: 'ai', calendar: r.calendar, warnings: r.warnings, research: r.research, provider: r.provider, model: r.model });
+    }
+    const p = planFromText(String(brief || ''), { month: /^\d{4}-\d{2}$/.test(month || '') ? month : '', brandId: row.id, kit });
+    res.json({ ok: true, mode: 'text', calendar: normalizeCalendar(p.calendar, recipeIds), warnings: p.warnings });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); }
+});
+
+// Yazıyla düzenleme: id verilirse kayıtlı takvim güncellenir, calendar verilirse yalnızca taslak döner.
+app.post('/api/calendars/edit', (req, res) => {
+  try {
+    const { id, calendar, commands } = req.body || {};
+    const base = id ? calendars.get(String(id)) : calendar ? normalizeCalendar(calendar, knownRecipeIds()) : null;
+    if (!base) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
+    const r = applyEdits(base, String(commands || ''), knownRecipeIds());
+    if (id && r.applied.length) calendars.save({ ...r.calendar, brandId: base.brandId });
+    res.json({ ok: true, calendar: r.calendar, applied: r.applied, errors: r.errors });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); }
+});
+
+// Fotoğraf içeriği etiketleme (anahtar gerekir). Her çağrıda en fazla 6 yeni fotoğraf.
+app.post('/api/brands/:id/photos/tag', async (req, res) => {
+  const row = brandRow(req.params.id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Marka bulunamadi' });
+  const st = aiStatus();
+  if (!st.claude && !st.gemini) return res.status(400).json({ ok: false, error: 'Yapay zekâ anahtarı yok. Ayarlar bölümünden Claude ya da Gemini anahtarı girin.' });
+  const dir = brandVaultDir(row);
+  const todo = vault.withTags(dir, vault.scan(dir).photos).filter(p => !p.tagInfo);
+  let tagged = 0; const failures = [];
+  for (const p of todo.slice(0, 6)) {
+    try {
+      const r = await tagPhoto(p.fullPath);
+      if (r.ok) { vault.setTag(dir, p, r.tags); tagged++; } else failures.push(`${p.name}: ${r.reason}`);
+    } catch (e) { failures.push(`${p.name}: ${e.message}`); }
+  }
+  res.json({ ok: true, tagged, remaining: Math.max(0, todo.length - tagged - failures.length), failures });
+});
 
 app.post('/api/calendars', (req, res) => {
   try {
@@ -581,7 +632,7 @@ app.get('/api/calendars/:id', (req, res) => {
   const row = cal.brandId ? brandRow(cal.brandId) : null;
   const dir = row ? brandVaultDir(row) : null;
   const scanned = dir ? vault.scan(dir) : { photos: [], generated: [], logo: [] };
-  const photos = scanned.photos;
+  const photos = dir ? vault.withTags(dir, scanned.photos) : [];
   const kit = dir ? vault.readKit(dir) : {};
   const readiness = row ? vault.kitReadiness(kit, scanned, row) : null;
   const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit });
@@ -593,7 +644,7 @@ app.get('/api/calendars/:id', (req, res) => {
     vaultInfo: row ? {
       brandId: row.id, brandName: row.name, primary: kit.colors?.primary || row.primary_color || '',
       logos: scanned.logo.map(a => { const i = analyzeLogo(a.fullPath); return { name: a.name, kind: i?.kind || 'unknown', boxed: !!i?.boxed, role: logos.onDark?.path === a.fullPath && logos.onLight?.path === a.fullPath ? 'her iki zemin' : logos.onDark?.path === a.fullPath ? 'koyu zeminde' : logos.onLight?.path === a.fullPath ? 'açık zeminde' : '' }; }),
-      photos: photos.map(sum)
+      photos: photos.map(a => ({ ...sum(a), subject: a.tagInfo?.subject || '' }))
     } : null,
     photoCount: photos.length, skipped,
     jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) }))
@@ -608,7 +659,7 @@ app.post('/api/calendars/:id/run', (req, res) => {
   const { itemIds, formats, provided, onlyMissing, refresh } = req.body || {};
   const row = brandRow(cal.brandId);
   const scanned = vault.scan(brandVaultDir(row));
-  const photos = scanned.photos;
+  const photos = vault.withTags(brandVaultDir(row), scanned.photos);
   const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit: vault.readKit(brandVaultDir(row)), provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
   const have = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
   const todo = refresh ? jobs.filter(j => !have.has(j.base) || needsRefresh(j, readManifest(j.base))) : onlyMissing ? jobs.filter(j => !have.has(j.base)) : jobs;

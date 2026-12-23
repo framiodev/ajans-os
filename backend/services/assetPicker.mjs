@@ -13,7 +13,7 @@ export const TEXT_ZONES = {
 const norm = s => String(s || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const tokens = s => norm(s).split(/[^a-z0-9]+/).filter(t => t.length > 2);
 
-export function scorePhoto(insight, { format = 'post', recipe, query, name = '' } = {}) {
+export function scorePhoto(insight, { format = 'post', recipe, query, name = '', tags = '' } = {}) {
   const reasons = []; let score = 0;
   const [tw, th] = FORMAT_PX[format] || FORMAT_PX.post;
   if (insight?.w && insight?.h) {
@@ -30,9 +30,11 @@ export function scorePhoto(insight, { format = 'post', recipe, query, name = '' 
     score += 1 - busy;
     if (busy > 0.6) reasons.push('metin bölgesi yoğun');
   } else score += 0.5;
-  const q = tokens(query), n = tokens(name);
+  const q = tokens(query), n = tokens(name), tg = tokens(tags);
   const hit = q.filter(t => n.some(x => x.includes(t) || t.includes(x))).length;
   if (hit) { score += 0.8 * Math.min(2, hit); reasons.push('konu adı eşleşti'); }
+  const thit = q.filter(t => tg.some(x => x.includes(t) || t.includes(x))).length;
+  if (thit) { score += 1.2 * Math.min(3, thit); reasons.push('içerik etiketi eşleşti'); }
   return { score, reasons };
 }
 
@@ -41,7 +43,7 @@ export function pickHero(photos, ctx, used = new Map(), analyze = analyzePhoto) 
   let best = null;
   for (const a of photos || []) {
     const insight = analyze(a.fullPath);
-    const s = scorePhoto(insight, { ...ctx, name: a.name });
+    const s = scorePhoto(insight, { ...ctx, name: a.name, tags: a.tags || '' });
     const total = s.score - 0.9 * (used.get(a.fullPath) || 0);
     if (!best || total > best.total) best = { path: a.fullPath, name: a.name, total, reasons: s.reasons, insight, used: used.get(a.fullPath) || 0 };
   }

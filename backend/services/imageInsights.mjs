@@ -149,3 +149,22 @@ function cached(file, kind) {
 }
 export const analyzePhoto = file => cached(file, 'photo');
 export const analyzeLogo = file => cached(file, 'logo');
+
+// Görsel modele gönderilecek küçültülmüş JPEG (base64). Electron dışında yalnızca küçük JPEG dosyaları olduğu gibi gönderilir.
+export function jpegForVision(file, maxSide = 1024) {
+  try {
+    if (nativeImage) {
+      const img = nativeImage.createFromPath(file);
+      if (!img.isEmpty()) {
+        const { width, height } = img.getSize();
+        const k = Math.min(1, maxSide / Math.max(width, height));
+        const small = k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' }) : img;
+        return { mime: 'image/jpeg', data: small.toJPEG(80).toString('base64') };
+      }
+    }
+    const buf = fs.readFileSync(file);
+    if (buf.length <= 3 * 1024 * 1024 && buf[0] === 0xff && buf[1] === 0xd8) return { mime: 'image/jpeg', data: buf.toString('base64') };
+    if (buf.length <= 3 * 1024 * 1024 && buf.readUInt32BE(0) === 0x89504e47) return { mime: 'image/png', data: buf.toString('base64') };
+  } catch { /* okunamadı */ }
+  return null;
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[]; caption?: string; ai?: boolean; brief?: { prompt: string; aspect: string; fileName: string; sourceHint: string; checklist: string[]; saveAs: string; labelNote: string } | null };
 type Readiness = { score: number; total: number; items: { key: string; label: string; ok: boolean; hint: string }[] };
-type Plan = { ok: boolean; vaultInfo?: { brandId: string; brandName: string; logos: { name: string; kind: string; boxed: boolean; role: string }[]; photos: { name: string; orientation: string; size: string; brightness: number | null }[]; primary: string } | null; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
+type Plan = { ok: boolean; vaultInfo?: { brandId: string; brandName: string; logos: { name: string; kind: string; boxed: boolean; role: string }[]; photos: { name: string; orientation: string; size: string; brightness: number | null; subject?: string }[]; primary: string } | null; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
 type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
 
 type CalItem = { id: string; title: string; month: string; brandId: string; items: number };
@@ -11,6 +11,101 @@ const KIND: Record<string, string> = { light: 'açık renkli (koyu zeminde)', da
 
 type FreeBrief = { prompt: string; aspect: string; note: string; checklist: string[]; labelNote: string; translatedKeys: string[] };
 const RECIPE_OPTS = [['foto-hero', 'Fotoğraflı Hero'], ['zit-baslik', 'Zıt Başlık'], ['editorial-dark', 'Editoryal Koyu'], ['bold-center', 'Ortalı Cesur'], ['sehir-vurgu', 'Şehir Vurgu']];
+
+
+type DraftItem = { id: string; date: string; recipe: string; pillar: string; formats: string[]; copy: Record<string, string>; photoQuery?: string; needs?: string[] };
+type Draft = { id: string; title: string; month: string; brandId: string; rhythm: string; items: DraftItem[] };
+type Research = { summary: string; findings: string[]; specialDays: { date: string; name: string }[]; limits: string[]; sources: { url: string; title: string }[]; searches: number };
+
+function TextCalendar({ notify, brandId: brandProp, brands, onSaved, editId, onEdited }: { notify: (m: string) => void; brandId: string; brands: BrandItem[]; onSaved: (id: string) => void; editId?: string; onEdited?: () => void }) {
+  const [pick, setPick] = useState('');
+  const brandId = pick || brandProp || brands[0]?.id || '';
+  const [brief, setBrief] = useState('');
+  const [mode, setMode] = useState<'text' | 'ai'>('text');
+  const [ai, setAi] = useState<{ claude: boolean; gemini: boolean }>({ claude: false, gemini: false });
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [warn, setWarn] = useState<string[]>([]);
+  const [research, setResearch] = useState<Research | null>(null);
+  const [cmd, setCmd] = useState('');
+  const [msgs, setMsgs] = useState<string[]>([]);
+  useEffect(() => { fetch('/api/ai/status').then(r => r.json()).then(setAi).catch(() => {}); }, []);
+  const hasAi = ai.claude || ai.gemini;
+
+  const make = async () => {
+    if (!brandId) { notify('Önce üstten bir marka seçin.'); return; }
+    setBusy(true); setDraft(null); setResearch(null); setMsgs([]);
+    try {
+      const r = await (await fetch('/api/calendars/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode, brief, brandId }) })).json();
+      if (!r.ok) { notify(r.error || 'Taslak üretilemedi.'); return; }
+      setDraft(r.calendar); setWarn(r.warnings || []); setResearch(r.research || null);
+    } catch { notify('Taslak üretilemedi.'); } finally { setBusy(false); }
+  };
+  const edit = async () => {
+    if (!cmd.trim()) return;
+    const body = editId && !draft ? { id: editId, commands: cmd } : { calendar: draft, commands: cmd };
+    const r = await (await fetch('/api/calendars/edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    if (!r.ok) { notify(r.error || 'Düzenlenemedi.'); return; }
+    setMsgs([...(r.applied || []), ...(r.errors || []).map((e: string) => '⚠ ' + e)]);
+    if (draft) setDraft(r.calendar); else onEdited?.();
+    if (!(r.errors || []).length) setCmd('');
+  };
+  const save = async () => {
+    if (!draft) return;
+    const r = await (await fetch('/api/calendars', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ calendar: { ...draft, research: undefined }, brandId }) })).json();
+    if (!r.ok) { notify(r.error || 'Kaydedilemedi.'); return; }
+    notify('Takvim kaydedildi.'); setDraft(null); onSaved(r.calendar.id);
+  };
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-zinc-200">Yazıyla takvim</span>{!editId && <select value={brandId} onChange={e => setPick(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1">{brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</div>
+      <div className="text-zinc-400">Ayı, ritmi ve temaları yazın; her satır bir tema ya da tarihli bir kalem olabilir. Örnek: "Ocak 2027, haftada 3" ardından satırlar: "güven ve tecrübe", "Bursa mı İzmir mi?", "kış kampanyası", "12 Ocak: Başlık | Açıklama | CTA".</div>
+      <textarea value={brief} onChange={e => setBrief(e.target.value)} rows={5} placeholder={'Ocak 2027, haftada 3\nkış hikâyeleri\nBursa mı İzmir mi?\nkış kampanyası\n12 Ocak: Yeni sezon | Kısa açıklama | Keşfet'} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-1.5 text-zinc-300"><input type="radio" checked={mode === 'text'} onChange={() => setMode('text')} /> Yazdıklarımdan (API gerekmez)</label>
+        <label className={`flex items-center gap-1.5 ${hasAi ? 'text-zinc-300' : 'text-zinc-600'}`}><input type="radio" disabled={!hasAi} checked={mode === 'ai'} onChange={() => setMode('ai')} /> Yapay zekâ araştırsın{hasAi ? '' : ' (Ayarlar\'dan anahtar girin)'}</label>
+        <button onClick={make} disabled={busy || !brief.trim() && mode === 'text'} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer">{busy ? (mode === 'ai' ? 'Araştırıyor…' : 'Hazırlanıyor…') : 'Taslak oluştur'}</button>
+      </div>
+      {mode === 'ai' && <div className="text-zinc-500">Yapay zekâ modu web araması kullanır; kullanım anahtarınızın hesabından ücretlendirilir. Bir istek birkaç dakika sürebilir.</div>}
+      {warn.map(w => <div key={w} className="text-amber-400">⚠ {w}</div>)}
+      {research && (
+        <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-2 space-y-1">
+          <div className="font-semibold text-zinc-200">Araştırma özeti</div>
+          <div className="text-zinc-300">{research.summary}</div>
+          {research.findings.map(f => <div key={f} className="text-zinc-400">• {f}</div>)}
+          {research.specialDays.length > 0 && <div className="text-zinc-400">Özel günler: {research.specialDays.map(d => `${d.date} ${d.name}`).join(' · ')}</div>}
+          {research.limits.map(l => <div key={l} className="text-amber-400">Erişilemedi: {l}</div>)}
+          {research.sources.length > 0 && <div className="text-zinc-500">Kaynaklar ({research.searches} arama): {research.sources.slice(0, 8).map(x => <a key={x.url} href={x.url} target="_blank" rel="noreferrer" className="mr-2 text-indigo-400 hover:underline">{x.title}</a>)}</div>}
+        </div>
+      )}
+      {draft && (
+        <div className="space-y-2">
+          <div className="font-semibold text-zinc-200">{draft.title} · {draft.items.length} kalem</div>
+          <div className="max-h-72 overflow-auto rounded-lg border border-zinc-800">
+            {draft.items.map((it, i) => (
+              <div key={it.id} className="flex gap-2 border-b border-zinc-800/60 px-2 py-1.5 text-zinc-300">
+                <span className="w-5 text-zinc-500">{i + 1}</span><span className="w-20 shrink-0 text-zinc-400">{it.date}</span>
+                <span className="w-28 shrink-0 text-indigo-300">{it.recipe}</span>
+                <span className="flex-1"><b>{[it.copy.title, it.copy.title2].filter(Boolean).join(' / ')}</b>{it.copy.desc ? <span className="text-zinc-400"> — {it.copy.desc}</span> : null}{it.needs?.length ? <span className="text-amber-400"> · onay: {it.needs.join(', ')}</span> : null}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {(draft || editId) && (
+        <div className="space-y-1">
+          <div className="text-zinc-400">Yazıyla düzenle (her satır bir komut; numara listedeki sıradır, silmeleri alttan yukarı yapın): <span className="text-zinc-500">"3: başlık = Yeni başlık", "3: açıklama = …", "3: cta = …", "3: tarih = 15 Ocak", "3: düzen = foto-hero", "3: foto = hayır", "3: sil", "ekle: 20 Ocak | Başlık | Açıklama | CTA"</span></div>
+          <textarea value={cmd} onChange={e => setCmd(e.target.value)} rows={3} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
+          <div className="flex items-center gap-3">
+            <button onClick={edit} className="rounded-lg bg-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-700 cursor-pointer">Uygula</button>
+            {draft && <button onClick={save} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-600 cursor-pointer">Takvimi kaydet</button>}
+          </div>
+          {msgs.map(m => <div key={m} className={m.startsWith('⚠') ? 'text-amber-400' : 'text-emerald-400'}>{m}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function PromptMaker({ notify, seed, brandId }: { notify: (m: string) => void; seed?: string; brandId?: string }) {
   const [desc, setDesc] = useState(seed || '');
@@ -114,7 +209,7 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
       {calId && <button onClick={removeCal} className="text-zinc-500 hover:text-red-400 cursor-pointer">Sil</button>}
     </div>
   );
-  if (!cals.length) return <div className="space-y-4 text-xs">{picker}<div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 text-zinc-400">Henüz takvim yok. Bir takvim JSON dosyasını içe aktarın, sonra markasını seçin. Takvimler ve markalar tamamen size aittir; uygulama içinde hazır marka verisi yoktur.</div><PromptMaker notify={notify} /></div>;
+  if (!cals.length) return <div className="space-y-4 text-xs">{picker}<div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 text-zinc-400">Henüz takvim yok. Bir takvim JSON dosyasını içe aktarın, sonra markasını seçin. Takvimler ve markalar tamamen size aittir; uygulama içinde hazır marka verisi yoktur.</div><TextCalendar notify={notify} brandId="" brands={brands} onSaved={id => loadList(id)} /><PromptMaker notify={notify} /></div>;
   if (!plan) return <div className="space-y-4 text-xs">{picker}<div className="text-zinc-400">Takvim yükleniyor…</div></div>;
   const total = plan.jobs.length, done = plan.jobs.filter(j => j.done).length;
   const byDate = new Map<string, Job[]>();
@@ -141,6 +236,8 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
         )}
       </div>
 
+      <TextCalendar notify={notify} brandId={cals.find(c => c.id === calId)?.brandId || ''} brands={brands} onSaved={id => loadList(id)} editId={calId} onEdited={load} />
+
       <PromptMaker notify={notify} seed={seed} brandId={plan.vaultInfo?.brandId} />
 
       {plan.vaultInfo && (
@@ -150,6 +247,8 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
             <div key={l.name} className="text-emerald-400">Logo: {l.name} — {KIND[l.kind] || l.kind}{l.role ? ` · ${l.role}` : ''}{l.boxed ? ' · arka planı saydam değil, kutu gibi görünebilir' : ''}</div>
           )) : <div className="text-amber-400">Logo bulunamadı — .png olarak Marka Kiti → Logo klasörüne yükleyin</div>}
           <div className={plan.vaultInfo.photos.length ? 'text-emerald-400' : 'text-amber-400'}>Fotoğraf: {plan.vaultInfo.photos.length ? plan.vaultInfo.photos.map(p => `${p.name}${p.size ? ` (${p.orientation === 'landscape' ? 'yatay' : p.orientation === 'portrait' ? 'dikey' : 'kare'} ${p.size})` : ''}`).join(', ') : 'bulunamadı'}</div>
+          {plan.vaultInfo.photos.some(p => p.subject) && <div className="text-zinc-400">İçerik etiketleri: {plan.vaultInfo.photos.filter(p => p.subject).map(p => `${p.name} → ${p.subject}`).join(', ')}</div>}
+          {plan.vaultInfo.photos.length > 0 && <button onClick={async () => { const r = await (await fetch(`/api/brands/${plan.vaultInfo!.brandId}/photos/tag`, { method: 'POST' })).json(); notify(r.ok ? `${r.tagged} fotoğraf etiketlendi${r.remaining ? `, ${r.remaining} kaldı (tekrar basın)` : ''}${r.failures?.length ? ' · ' + r.failures[0] : ''}` : r.error); load(); }} className="text-indigo-400 hover:underline cursor-pointer">Fotoğrafları yapay zekâ ile etiketle</button>}
           <div className="text-zinc-400">Ana renk: {plan.vaultInfo.primary || 'kitte yok (markanın kayıtlı rengi kullanılır)'}</div>
         </div>
       )}
