@@ -32,8 +32,8 @@ export default {
       copy: { eyebrow: 'Kış Yolculuğu', title: 'Kış yolculuğunda 5 küçük ipucu.', desc: 'Sıcak giyin, yola erken çık, kişisel eşyalarını yanına al. Gerisi bizde.', cta: 'Kaydet' } },
     { id: 'k08', date: '2027-01-15', pillar: 'E', recipe: 'editorial-dark', formats: ['post'],
       copy: { eyebrow: '1975', title: "1975'ten bugüne aynı güven.", desc: 'Yarım asra yaklaşan tecrübe, modern filo ve güler yüzlü hizmet.', cta: 'Bizi Tanıyın' } },
-    { id: 'k09', date: '2027-01-16', pillar: 'B', recipe: 'bold-center', formats: ['post', 'story'],
-      copy: { eyebrow: 'Anket', title: 'Kış yolculuğunun vazgeçilmezi?', desc: 'Sıcak bir içecek mi, güzel bir manzara mı? Story’de oyla.', cta: 'Oyla' } },
+    { id: 'k09', date: '2027-01-16', pillar: 'B', recipe: 'zit-baslik', formats: ['post', 'story'], photoQuery: 'kis yol', scene: 'aerial view of two modern white coach buses passing each other in opposite directions on a snow-covered winter road lined with pine forest, soft overcast light', angle: 'high drone view looking down along the road',
+      copy: { eyebrow: 'Anket', title: 'Bursa mı?', title2: 'İzmir mi?', desc: 'Bu hafta sonu rotan hangisi?', cta: 'Yorumla' } },
 
     { id: 'k10', date: '2027-01-18', pillar: 'A', recipe: 'sehir-vurgu', formats: ['post', 'story'], photoQuery: 'izmir', scene: 'a modern white intercity coach bus on a coastal road near İzmir, palm trees and warm Aegean sunlight, blue sky', angle: 'three-quarter front view',
       copy: { eyebrow: 'Rota', title: 'İzmir seni çağırıyor', desc: 'Ege’nin güneşine uzanan yol Kale ile daha kısa.', cta: 'Bilet Al' } },

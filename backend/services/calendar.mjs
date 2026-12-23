@@ -6,7 +6,7 @@ import { buildSceneBrief } from './sceneBrief.mjs';
 import { safeSegment } from '../security.mjs';
 
 export const CALENDARS = { [kale202701.id]: kale202701 };
-const HERO_RECIPES = new Set(['editorial-dark', 'bold-center', 'foto-hero']); // fotoğrafı doğrudan taşıyabilen tarifler
+const HERO_RECIPES = new Set(['editorial-dark', 'bold-center', 'foto-hero', 'zit-baslik']); // fotoğrafı doğrudan taşıyabilen tarifler
 const FORMATS_OK = new Set(['post', 'story', 'square']);
 
 export const listCalendars = () => Object.values(CALENDARS).map(c => ({ id: c.id, title: c.title, month: c.month, brandId: c.brandId, items: c.items.length }));

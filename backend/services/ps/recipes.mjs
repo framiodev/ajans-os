@@ -225,6 +225,28 @@ export const SEED_RECIPES = [
       { type: 'behindText', name: 'CTA_Button', of: 'CTA_Text', padX: 40, padY: 26, radius: 'full', color: 'accentOnBg', minW: 300, group: 'CTA' },
       { type: 'text', name: 'URL_Text', bind: 'brand.url', size: 24, tracking: 60, color: 'fgSoft', anchor: { bottom: true, offset: 0 }, optional: true, group: 'Footer' }
     ]
+  },
+  {
+    id: 'zit-baslik',
+    manual: true,
+    name: 'Zıt Başlık (Bölünmüş)',
+    description: 'Tam kadraj fotoğraf; üstte ve altta iki zıt iri başlık ("gitmek mi? / dönmek mi?"), ortada küçük soru ve etiket. Etkileşim/anket/ikilem gönderileri için. copy.title üst, copy.title2 alt başlık.',
+    items: [
+      { type: 'bg', name: 'BG_Base', color: 'bg' },
+      { type: 'image', name: 'Visual_Hero', when: 'hero', optional: true, group: 'Visual' },
+      { type: 'gradient', name: 'Visual_Scrim_Top', when: 'hero', color: 'bg', angle: 90, opacityStart: 0, opacityEnd: 74, group: 'Visual' },
+      { type: 'gradient', name: 'Visual_Scrim_Bottom', when: 'hero', color: 'bg', angle: -90, opacityStart: 0, opacityEnd: 82, group: 'Visual' },
+      { type: 'ellipse', name: 'Visual_Orb_A', when: '!hero', cx: 0.85, cy: 0.5, d: { default: 0.9, linkedin: 1 }, color: 'accentOnBg', opacity: 12, group: 'Visual' },
+      { type: 'text', name: 'Brand_Logo', bind: 'brand.name', upper: true, size: 30, bold: true, tracking: 220, color: 'fg', align: 'center', anchor: { topFrac: TOP }, group: 'Header' },
+      { type: 'text', name: 'Eyebrow_Text', bind: 'copy.eyebrow', upper: true, size: 24, bold: true, tracking: 200, color: 'accentOnBg', anchor: { after: ['Brand_Logo'], gap: { default: 56, story: 80 } }, group: 'Copy' },
+      { type: 'text', name: 'Headline_H1', bind: 'copy.title', size: { default: 128, story: 96, linkedin: 96 }, bold: true, color: 'fg', leadingMul: 1.0, maxWidth: 1, anchor: { after: ['Eyebrow_Text', 'Brand_Logo'], gap: 14 }, group: 'Copy' },
+      { type: 'rect', name: 'Accent_Bar', x: 'left', w: 110, h: 9, color: 'accentOnBg', anchor: { after: ['Headline_H1'], gap: 26 }, group: 'Copy' },
+      { type: 'text', name: 'Subcopy_Body', bind: 'copy.desc', size: 40, bold: true, color: 'fg', leadingMul: 1.2, maxWidth: 0.7, anchor: { after: ['Accent_Bar', 'Headline_H1'], gap: { default: 250, square: 40, linkedin: 30, story: 160 } }, group: 'Copy' },
+      { type: 'text', name: 'CTA_Text', bind: 'copy.cta', size: 24, bold: true, color: 'onAccent', inset: 24, anchor: { after: ['Subcopy_Body'], gap: 34 }, group: 'CTA' },
+      { type: 'behindText', name: 'CTA_Button', of: 'CTA_Text', padX: 24, padY: 14, radius: 6, color: 'accentOnBg', group: 'CTA' },
+      { type: 'text', name: 'Headline_H2', bind: 'copy.title2', size: { default: 128, story: 96, linkedin: 96 }, bold: true, color: 'fg', leadingMul: 1.0, maxWidth: 1, anchor: { bottom: true, offset: 96 }, group: 'Copy' },
+      { type: 'text', name: 'URL_Text', bind: 'brand.url', size: 24, tracking: 60, color: 'fgSoft', anchor: { bottom: true, offset: 0 }, optional: true, group: 'Footer' }
+    ]
   }
 ];
 
