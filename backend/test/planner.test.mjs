@@ -113,3 +113,34 @@ test('fotoğraf etiketleme: görsel modele gönderim ve çıktı temizliği', as
   setKey('claude_api_key', '');
   assert.equal((await tagPhoto(f, { call })).ok, false);
 });
+
+test('referanslı sahne üretimi: düzenleme prompt\'u açıyı değiştirir, istek biçimi doğru, görsel kaydedilir', async () => {
+  const { buildEditPrompt, generateWithGemini, saveGenerated } = await import('../services/sceneEdit.mjs');
+  const { writePng } = await import('./helpers/png.mjs');
+  const pr = buildEditPrompt({ description: 'Uludağ kış', angle: 'side', light: 'golden', motion: 'driving', format: 'story', recipe: 'foto-hero' });
+  assert.match(pr, /Do not reuse the reference photo's camera angle/);
+  assert.match(pr, /clean side profile/); assert.match(pr, /golden-hour/); assert.match(pr, /deep fresh snow/); assert.match(pr, /plate must be blurred/); assert.match(pr, /9:16/);
+  const f = path.join(process.env.AJANSOS_DATA_DIR, 'ref.png');
+  writePng(f, 40, 40, () => [200, 10, 10, 255]);
+  setKey('gemini_api_key', 'g-test');
+  const calls = [];
+  const out = Buffer.from('PNGDATA').toString('base64');
+  const call = async (url, headers, body) => { calls.push({ url, headers, body }); return { usageMetadata: {}, candidates: [{ content: { parts: [{ text: 'tamam' }, { inlineData: { mimeType: 'image/png', data: out } }] } }] }; };
+  const r = await generateWithGemini({ imagePath: f, prompt: pr, format: 'post', call });
+  assert.match(calls[0].url, /gemini-2\.5-flash-image:generateContent/);
+  assert.equal(calls[0].headers['x-goog-api-key'], 'g-test');
+  assert.ok(calls[0].body.contents[0].parts.some(p => p.inline_data?.data));
+  assert.equal(r.buffer.toString(), 'PNGDATA');
+  const dir = path.join(process.env.AJANSOS_DATA_DIR, 'v'); 
+  const sv = saveGenerated(dir, { itemId: 'a01', format: 'post', buffer: r.buffer, mime: r.mime });
+  assert.match(sv.name, /^a01-post-sahne-.*\.png$/); assert.ok(fs.existsSync(sv.fullPath));
+  // imageConfig reddedilirse metinle oran isteyerek yeniden dener
+  let n = 0;
+  const flaky = async (u, h, body) => { n++; if (n === 1) throw new Error('400 Unknown name "imageConfig"'); return call(u, h, body); };
+  await generateWithGemini({ imagePath: f, prompt: pr, call: flaky });
+  assert.equal(n, 2);
+  // görsel yoksa nedenini söyler
+  const refuse = async () => ({ candidates: [{ finishReason: 'SAFETY', content: { parts: [{ text: 'olmaz' }] } }] });
+  await assert.rejects(generateWithGemini({ imagePath: f, prompt: pr, call: refuse }), /görsel döndürmedi \(SAFETY\)/);
+  setKey('gemini_api_key', '');
+});

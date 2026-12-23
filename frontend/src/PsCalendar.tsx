@@ -113,9 +113,26 @@ function PromptMaker({ notify, seed, brandId }: { notify: (m: string) => void; s
   const [recipe, setRecipe] = useState('foto-hero');
   const [veh, setVeh] = useState(false);
   const [out, setOut] = useState<FreeBrief | null>(null);
+  const [angle, setAngle] = useState('three-quarter-low');
+  const [light, setLight] = useState('');
+  const [motion, setMotion] = useState('parked');
+  const [photo, setPhoto] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [st, setSt] = useState<{ imageEdit: boolean; angles: [string, string][]; lights: [string, string][] }>({ imageEdit: false, angles: [], lights: [] });
+  const [gen, setGen] = useState<{ image?: string; name?: string; busy?: boolean; error?: string; labelNote?: string }>({});
   useEffect(() => { if (seed) setDesc(seed); }, [seed]);
+  useEffect(() => { fetch('/api/ai/status').then(r => r.json()).then(setSt).catch(() => {}); }, []);
+  useEffect(() => { if (!brandId) return; fetch(`/api/brands/${brandId}/photo-names`).then(r => r.json()).then(r => { if (r.ok) { setPhotos(r.photos); setPhoto(p => p || r.photos[0] || ''); } }).catch(() => {}); }, [brandId]);
+  const generate = async () => {
+    if (!brandId) { notify('Önce marka seçin.'); return; }
+    setGen({ busy: true });
+    try {
+      const r = await (await fetch(`/api/brands/${brandId}/scene/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo, description: desc, angle, light, motion, format, recipe }) })).json();
+      if (!r.ok) setGen({ error: r.error || 'Üretilemedi.' }); else { setGen({ image: r.image, name: r.name, labelNote: r.labelNote }); notify('Görsel üretildi ve Üretilen klasörüne kaydedildi.'); }
+    } catch { setGen({ error: 'Üretilemedi (bağlantı).' }); }
+  };
   const make = async () => {
-    const r = await (await fetch('/api/prompts/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: desc, format, recipe, withVehicle: veh, brand_id: brandId }) })).json();
+    const r = await (await fetch('/api/prompts/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: desc, format, recipe, withVehicle: veh, brand_id: brandId, angle, light, motion }) })).json();
     if (!r.ok) { notify(r.error || 'Prompt üretilemedi.'); return; }
     setOut(r.brief);
   };
@@ -130,6 +147,21 @@ function PromptMaker({ notify, seed, brandId }: { notify: (m: string) => void; s
         <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={veh} onChange={e => setVeh(e.target.checked)} /> Referans fotoğraf yükleyeceğim (ana nesne korunsun)</label>
         <button onClick={make} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 cursor-pointer">Prompt üret</button>
       </div>
+      {veh && (
+        <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-2">
+          <div className="text-zinc-300">Referans fotoğraf korunur; açı, ışık ve ortam değişir.</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={photo} onChange={e => setPhoto(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5">{photos.length ? photos.map(p => <option key={p} value={p}>{p}</option>) : <option value="">(fotoğraf yok)</option>}</select>
+            <select value={angle} onChange={e => setAngle(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5">{st.angles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <select value={light} onChange={e => setLight(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5">{st.lights.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <select value={motion} onChange={e => setMotion(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5"><option value="parked">Duruyor</option><option value="driving">Yolda gidiyor (hareket bulanıklığı)</option></select>
+            <button onClick={generate} disabled={!st.imageEdit || gen.busy || !photo} className="rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-600 disabled:opacity-50 cursor-pointer">{gen.busy ? 'Üretiyor…' : 'Uygulama içinde üret (Gemini)'}</button>
+          </div>
+          {!st.imageEdit && <div className="text-amber-400">Bu özellik için Ayarlar'dan Gemini anahtarı girin. Anahtarı sohbete yazmayın.</div>}
+          {gen.error && <div className="text-red-400">{gen.error}</div>}
+          {gen.image && <div className="space-y-1"><img src={gen.image} alt="Üretilen sahne" className="max-h-96 rounded-lg border border-zinc-700" /><div className="text-emerald-400">Kaydedildi: Üretilen/{gen.name}. Takvim kaleminin sahnesi olarak kullanmak için dosya adı "kalemid-format-sahne" ile başlamalı ya da fotoğraf seçici kendisi uygun bulur.</div><div className="text-zinc-500">{gen.labelNote} Plaka bulanık olmalı; okunuyorsa Photoshop'ta kapatın.</div></div>}
+        </div>
+      )}
       {out && (
         <div className="space-y-2">
           <div className="whitespace-pre-wrap rounded bg-zinc-950 p-2 text-[11px] text-zinc-200">{out.prompt}</div>
