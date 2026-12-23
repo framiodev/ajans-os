@@ -5,6 +5,7 @@ import { searchVaultPhotos } from './imageProvider.mjs';
 import { safeSegment } from '../security.mjs';
 
 export const CALENDARS = { [kale202701.id]: kale202701 };
+const HERO_RECIPES = new Set(['editorial-dark', 'bold-center', 'foto-hero']); // fotoğrafı doğrudan taşıyabilen tarifler
 const FORMATS_OK = new Set(['post', 'story', 'square']);
 
 export const listCalendars = () => Object.values(CALENDARS).map(c => ({ id: c.id, title: c.title, month: c.month, brandId: c.brandId, items: c.items.length }));
@@ -20,23 +21,36 @@ export function baseName(calendar, item, format) {
 }
 
 // Çıktı: her (kalem × format) için bir iş. Görsel yalnızca marka klasöründeki fotoğraflardan seçilir.
+// Çıktı: her (kalem × format) için bir iş. Eksik bilgi (fiyat/izin) üretimi durdurmaz: iş "taslak" olarak üretilir
+// ve bilgi gelince yenilenir. Fotoğraf yoksa fotoğrafsız tasarım üretilir; sonradan fotoğraf gelirse düzen fotoğraflı tarife geçer.
 export function planJobs(calendar, { photos = [], provided = {}, itemIds, formats } = {}) {
-  const jobs = [], skipped = [];
+  const jobs = [];
   for (const item of calendar.items) {
     if (itemIds?.length && !itemIds.includes(item.id)) continue;
     const miss = missingNeeds(item, provided);
-    if (miss.length) { skipped.push({ id: item.id, date: item.date, reason: `Bekliyor: ${miss.join(', ')}` }); continue; }
     for (const format of item.formats) {
       if (!FORMATS_OK.has(format) || (formats?.length && !formats.includes(format))) continue;
       const hero = item.photoQuery ? searchVaultPhotos(photos, item.photoQuery, 1)[0] : null;
       const copy = { ...item.copy };
-      if (provided.price && item.recipe === 'kampanya-fiyat') copy.price = String(provided.price);
       const warnings = [];
-      if (item.recipe === 'foto-hero' && !hero) warnings.push('Marka klasöründe uygun fotoğraf yok; fotoğrafsız yedek düzen kullanıldı.');
-      jobs.push({ id: item.id, date: item.date, pillar: item.pillar, format, recipe: item.recipe, copy, heroImagePath: hero?.path || undefined, heroName: hero?.name, base: baseName(calendar, item, format), warnings });
+      let recipe = item.recipe;
+      if (provided.price && recipe === 'kampanya-fiyat') copy.price = String(provided.price);
+      if (hero && !HERO_RECIPES.has(recipe)) { recipe = 'foto-hero'; warnings.push(`Fotoğraf geldiği için düzen ${item.recipe} yerine foto-hero oldu.`); }
+      if (item.photoQuery && !hero) warnings.push('Marka klasöründe uygun fotoğraf yok; fotoğrafsız düzen kullanıldı. Fotoğraf eklenince "Fotoğrafları uygula" ile yenilenir.');
+      if (miss.length) warnings.push(`TASLAK — yayınlamadan önce onay gerekli: ${miss.join(', ')}.`);
+      jobs.push({ id: item.id, date: item.date, pillar: item.pillar, format, recipe, copy, heroImagePath: hero?.path || undefined, heroName: hero?.name, draft: miss, base: baseName(calendar, item, format), warnings });
     }
   }
-  return { jobs, skipped };
+  return { jobs, skipped: [] };
+}
+
+// Yenileme kararı: önceki üretimin kaydına (manifest) göre iş değişmiş mi?
+export function needsRefresh(job, manifest) {
+  if (!manifest) return true;
+  if ((manifest.heroPath || '') !== (job.heroImagePath || '')) return true;
+  if ((manifest.draft || []).join() !== job.draft.join()) return true;
+  if (manifest.recipe !== job.recipe) return true;
+  return false;
 }
 
 export const outputPaths = (outDir, base) => ({ psdPath: path.join(outDir, `${base}.psd`), pngPath: path.join(outDir, `${base}.png`) });
