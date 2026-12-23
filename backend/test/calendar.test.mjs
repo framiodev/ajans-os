@@ -112,3 +112,19 @@ test('serbest prompt: Türkçe açıklama, kompozisyon bölgesi, araç yan cüml
   assert.match(b.prompt, /reference photo/); assert.match(b.prompt, /#C8102E/);
   assert.equal(buildFreeBrief({ description: '  ' }), null);
 });
+
+test('konuya özel fotoğraf yoksa araç fotoğrafları sırayla yedek olarak verilir', async () => {
+  const { planJobs } = await import('../services/calendar.mjs');
+  const { getCalendar } = await import('../services/calendar.mjs');
+  const cal = getCalendar('kale-2027-01');
+  const photos = [{ name: 'otobus.jpg', fullPath: '/v/otobus.jpg' }, { name: 'otobus-2.jpg', fullPath: '/v/otobus-2.jpg' }];
+  const { jobs } = planJobs(cal, { photos });
+  const k06 = jobs.filter(j => j.id === 'k06');
+  assert.ok(k06.length && k06.every(j => j.heroImagePath && /otobus/.test(j.heroName)));
+  assert.ok(k06[0].warnings.some(w => /genel fotoğraf/.test(w)));
+  assert.equal(k06[0].recipe, 'foto-hero');
+  const used = new Set(jobs.filter(j => j.heroImagePath).map(j => j.heroName));
+  assert.equal(used.size, 2);
+  const none = planJobs(cal, { photos: [] }).jobs.filter(j => j.heroImagePath);
+  assert.equal(none.length, 0);
+});

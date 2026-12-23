@@ -24,9 +24,21 @@ export function baseName(calendar, item, format) {
 // Çıktı: her (kalem × format) için bir iş. Görsel yalnızca marka klasöründeki fotoğraflardan seçilir.
 // Çıktı: her (kalem × format) için bir iş. Eksik bilgi (fiyat/izin) üretimi durdurmaz: iş "taslak" olarak üretilir
 // ve bilgi gelince yenilenir. Fotoğraf yoksa fotoğrafsız tasarım üretilir; sonradan fotoğraf gelirse düzen fotoğraflı tarife geçer.
+const VEHICLE_RX = /otobus|arac|filo|bus|euroline|relax|kale/;
+const plain = s => String(s || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Şehir/konu eşleşmesi yoksa araç fotoğraflarından sırayla verir (yoksa herhangi bir fotoğraf).
+function fallbackPool(photos) {
+  const veh = photos.filter(a => VEHICLE_RX.test(plain(a.name)));
+  return (veh.length ? veh : photos).slice().sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function planJobs(calendar, { photos = [], generated = [], kit = {}, provided = {}, itemIds, formats } = {}) {
   const jobs = [];
+  const pool = fallbackPool(photos);
+  let fbIndex = 0;
   for (const item of calendar.items) {
+    const wantsPhoto = !!(item.photoQuery || item.scene);
+    const fb = wantsPhoto && pool.length ? pool[fbIndex++ % pool.length] : null;
     if (itemIds?.length && !itemIds.includes(item.id)) continue;
     const miss = missingNeeds(item, provided);
     for (const format of item.formats) {
@@ -34,12 +46,14 @@ export function planJobs(calendar, { photos = [], generated = [], kit = {}, prov
       // Önce bu kalem için üretilmiş sahne görseli (dosya adı kalem kimliğiyle başlar), sonra gerçek fotoğraf eşleşmesi.
       const gen = generated.find(a => new RegExp(`^${item.id}[-_.]`, 'i').test(a.name) && (a.name.toLowerCase().includes(format) || !/-(post|story|square)-/i.test(a.name)))
         || generated.find(a => new RegExp(`^${item.id}[-_.]`, 'i').test(a.name));
-      const hero = gen ? { path: gen.fullPath, name: gen.name, ai: true } : (item.photoQuery ? searchVaultPhotos(photos, item.photoQuery, 1)[0] : null);
+      const matched = gen ? null : (item.photoQuery ? searchVaultPhotos(photos, item.photoQuery, 1)[0] : null);
+      const hero = gen ? { path: gen.fullPath, name: gen.name, ai: true } : matched || (fb ? { path: fb.fullPath, name: fb.name, ai: false, fallback: true } : null);
       const copy = { ...item.copy };
       const warnings = [];
       let recipe = item.recipe;
       if (provided.price && recipe === 'kampanya-fiyat') copy.price = String(provided.price);
       if (hero && !HERO_RECIPES.has(recipe)) { recipe = 'foto-hero'; warnings.push(`Fotoğraf geldiği için düzen ${item.recipe} yerine foto-hero oldu.`); }
+      if (hero?.fallback) warnings.push(`Konuya özel fotoğraf yok; genel fotoğraf kullanıldı (${hero.name}). Şehir/konu adını dosya adına yazarsanız o eşleşir.`);
       if (hero?.ai) warnings.push('YAPAY ZEKÂ görseli: paylaşırken yapay zekâ etiketi kullanın.');
       if ((item.photoQuery || item.scene) && !hero) warnings.push('Marka klasöründe uygun fotoğraf yok; fotoğrafsız düzen kullanıldı. Fotoğraf eklenince "Fotoğrafları uygula" ile yenilenir.');
       if (miss.length) warnings.push(`TASLAK — yayınlamadan önce onay gerekli: ${miss.join(', ')}.`);

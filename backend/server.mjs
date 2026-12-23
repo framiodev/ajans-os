@@ -566,6 +566,28 @@ app.post('/api/prompts/scene', (req, res) => {
   res.json({ ok: true, brief });
 });
 
+// Takvimin markası: kullanıcı Kale için başka bir marka kaydı açıp dosyaları oraya yüklediyse, dosyası olan kaydı kullan.
+const normName = v => String(v || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function vaultScore(row) {
+  const dir = brandVaultDir(row);
+  const sc = vault.scan(dir);
+  const kit = vault.readKit(dir);
+  return { row, dir, kit, sc, score: sc.logo.length * 3 + sc.photos.length + (kit.colors?.primary ? 1 : 0) };
+}
+function resolveCalendarBrand(cal) {
+  const primary = ensureCalendarBrand(cal);
+  if (cal.brandId !== KALE_BRAND.id) return primary;
+  const key = normName(cal.brandId).replace(/[^a-z]/g, '');
+  const cands = db.prepare('SELECT * FROM brands').all().filter(b => normName(b.name + ' ' + b.id).includes('kale'));
+  let best = vaultScore(primary);
+  for (const b of cands) {
+    if (b.id === primary.id) continue;
+    const c = vaultScore(b);
+    if (c.score > best.score) best = c;
+  }
+  return best.row;
+}
+
 const calJobs = new Map();
 const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
 const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
@@ -575,14 +597,14 @@ app.get('/api/calendars', (_req, res) => res.json(listCalendars()));
 app.get('/api/calendars/:id', (req, res) => {
   const cal = getCalendar(req.params.id);
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
-  const row = ensureCalendarBrand(cal);
-  const scanned = row ? vault.scan(brandVaultDir(row)) : { photos: [], generated: [] };
+  const row = resolveCalendarBrand(cal);
+  const scanned = row ? vault.scan(brandVaultDir(row)) : { photos: [], generated: [], logo: [] };
   const photos = scanned.photos;
   const kit = row ? vault.readKit(brandVaultDir(row)) : {};
   const readiness = row ? vault.kitReadiness(kit, scanned, row) : null;
   const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit });
   const done = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
-  res.json({ ok: true, calendar: cal, brandReady: !!row, readiness, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
+  res.json({ ok: true, calendar: cal, brandReady: !!row, readiness, vaultInfo: row ? { brandId: row.id, brandName: row.name, logos: scanned.logo.map(a => a.name), photos: photos.map(a => a.name), primary: kit.colors?.primary || '' } : null, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
 });
 
 app.post('/api/calendars/:id/run', (req, res) => {
@@ -590,7 +612,7 @@ app.post('/api/calendars/:id/run', (req, res) => {
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
   if (![...calJobs.values()].every(j => j.state !== 'running')) return res.status(409).json({ ok: false, error: 'Calisan bir takvim uretimi var' });
   const { itemIds, formats, provided, onlyMissing, refresh } = req.body || {};
-  const row = ensureCalendarBrand(cal);
+  const row = resolveCalendarBrand(cal);
   const scanned = vault.scan(brandVaultDir(row));
   const photos = scanned.photos;
   const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit: vault.readKit(brandVaultDir(row)), provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
@@ -603,7 +625,7 @@ app.post('/api/calendars/:id/run', (req, res) => {
   (async () => {
     for (const j of todo) {
       try {
-        const r = await generateOne({ brand_id: cal.brandId, copy: j.copy, format: j.format, recipe: j.recipe, heroImagePath: j.heroImagePath, base: j.base });
+        const r = await generateOne({ brand_id: row.id, copy: j.copy, format: j.format, recipe: j.recipe, heroImagePath: j.heroImagePath, base: j.base });
         fs.writeFileSync(manifestPath(j.base), JSON.stringify({ recipe: j.recipe, heroPath: j.heroImagePath || '', ai: j.ai, draft: j.draft, at: new Date().toISOString() }));
         job.results.push({ id: j.id, format: j.format, ok: true, draft: j.draft, psdPath: r.psdPath, pngPath: r.pngPath, lintOk: r.lint.ok, failed: r.lint.criticalFailed || [], warnings: [...j.warnings, ...r.warnings] });
       } catch (err) {
