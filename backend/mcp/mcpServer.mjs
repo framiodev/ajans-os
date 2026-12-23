@@ -1,44 +1,68 @@
 // AjansOS MCP sunucusu (stdio). Çalışan AjansOS uygulamasına 127.0.0.1 üzerinden bağlanır;
 // uygulamanın köprüsünü ve işlem şemalarını kullanır. Serbest JSX/batchPlay aracı YOKTUR.
 // Kullanım: node backend/mcp/mcpServer.mjs   (AjansOS uygulaması açık olmalı)
+import http from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
 const PORTS = process.env.AJANSOS_PORT ? [Number(process.env.AJANSOS_PORT)] : [4190, 4010];
-let baseUrl = null;
+let activePort = null;
 let token = process.env.AJANSOS_TOKEN || null;
 
-async function ensureConnection() {
-  if (baseUrl && token) return;
-  const errs = [];
-  for (const p of PORTS) {
-    for (const host of ['127.0.0.1', 'localhost']) {
-      const candidate = `http://${host}:${p}`;
-      try {
-        const res = await fetch(`${candidate}/api/ps/info`, { signal: AbortSignal.timeout(4000) });
-        const info = await res.json();
-        if (info?.token) { baseUrl = candidate; token = info.token; return; }
-        errs.push(`${candidate}: token yok (HTTP ${res.status})`);
-      } catch (e) {
-        errs.push(`${candidate}: ${e?.cause?.code || e?.message || e}`);
-      }
-    }
-  }
-  throw new Error(`AjansOS uygulaması erişilemedi (${errs.slice(0, 2).join('; ')}).`);
+function httpJson(port, reqPath, { method = 'GET', headers = {}, body = null, timeoutMs = 60000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body !== null ? JSON.stringify(body) : null;
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port,
+      path: reqPath,
+      method,
+      headers: {
+        ...headers,
+        ...(payload !== null ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {})
+      },
+      timeout: timeoutMs
+    }, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        try { resolve({ status: res.statusCode || 0, json: JSON.parse(data) }); }
+        catch { resolve({ status: res.statusCode || 0, json: { ok: false, error: `HTTP ${res.statusCode}` } }); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('ETIMEDOUT')));
+    req.on('error', reject);
+    if (payload !== null) req.write(payload);
+    req.end();
+  });
 }
 
-async function api(path, body, method = 'POST') {
-  await ensureConnection();
-  const opts = { method, headers: { 'x-ajans-token': token } };
-  if (method !== 'GET') {
-    opts.headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(body || {});
+async function ensureConnection() {
+  if (activePort && token) return;
+  const errs = [];
+  for (const p of PORTS) {
+    try {
+      const { status, json } = await httpJson(p, '/api/ps/info', { timeoutMs: 4000 });
+      if (json?.token) { activePort = p; token = json.token; return; }
+      errs.push(`127.0.0.1:${p} HTTP ${status}`);
+    } catch (e) {
+      errs.push(`127.0.0.1:${p} ${e.code || e.message}`);
+    }
   }
-  const r = await fetch(`${baseUrl}${path}`, opts);
-  const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
-  if (method !== 'GET' && j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
-  return j;
+  throw new Error(`AjansOS uygulaması erişilemedi (${errs.join('; ')}).`);
+}
+
+async function api(reqPath, body, method = 'POST') {
+  await ensureConnection();
+  const { status, json } = await httpJson(activePort, reqPath, {
+    method,
+    headers: { 'x-ajans-token': token },
+    body: method === 'GET' ? null : (body || {})
+  });
+  if (method !== 'GET' && json.ok === false) throw new Error(json.error || `HTTP ${status}`);
+  return json;
 }
 
 // Katman ağacı özeti: her işlemden sonra istemci durumu görsün.
