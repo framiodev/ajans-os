@@ -597,6 +597,34 @@ app.get('/api/tunnel/status', (_req, res) => res.json({ ok: true, ...getTunnelSt
 app.post('/api/tunnel/start', (_req, res) => res.json({ ok: true, ...startTunnel(PORT), token: BRIDGE_TOKEN }));
 app.post('/api/tunnel/stop', (_req, res) => res.json({ ok: true, ...stopTunnel(), token: BRIDGE_TOKEN }));
 
+// Tek tıkla Antigravity Desktop mcp_config.json dosyasına ajans-os MCP sunucusunu ekler
+app.post('/api/mcp/install-antigravity', (_req, res) => {
+  try {
+    const home = process.env.USERPROFILE || process.env.HOME || '';
+    if (!home) return res.status(500).json({ ok: false, error: 'Kullanıcı ana klasörü bulunamadı.' });
+    const mcpScript = path.resolve(__dirname, 'mcp', 'mcpServer.mjs');
+    const targets = [
+      path.join(home, '.gemini', 'config', 'mcp_config.json'),
+      path.join(home, '.gemini', 'antigravity', 'mcp_config.json')
+    ];
+    const written = [];
+    for (const file of targets) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      let cfg = {};
+      if (fs.existsSync(file)) {
+        try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { cfg = {}; }
+      }
+      if (!cfg.mcpServers || typeof cfg.mcpServers !== 'object') cfg.mcpServers = {};
+      cfg.mcpServers['ajans-os'] = { command: 'node', args: [mcpScript] };
+      fs.writeFileSync(file, JSON.stringify(cfg, null, 2), 'utf8');
+      written.push(file);
+    }
+    res.json({ ok: true, written, mcpScript });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/recipes', (_req, res) => res.json(listRecipes()));
 
 // Photoshop'ta kurulu yazı tipi ailesi ve stilleri (marka fontunun ağırlıkları var mı?)

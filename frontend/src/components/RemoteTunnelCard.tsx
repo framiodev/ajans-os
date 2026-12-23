@@ -66,15 +66,28 @@ export default function RemoteTunnelCard({ notify }: { notify: (msg: string) => 
         Terminal açmadan tek tıkla güvenli Cloudflare tüneli başlatın. Başka bir cihazdan veya uzaktan Antigravity MCP üzerinden Photoshop'unuza erişebilirsiniz.
       </p>
 
-      <button
-        onClick={toggle}
-        className={`px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
-          active ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
-        }`}
-      >
-        <Power className="w-3.5 h-3.5" />
-        {active ? 'Tüneli Durdur' : 'Uzaktan Erişimi Başlat'}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={async () => {
+            const res = await fetch('/api/mcp/install-antigravity', { method: 'POST' });
+            const d = await res.json();
+            if (d.ok) notify('Antigravity MCP kuruldu! Yeni bir yerel sohbet açın.');
+            else notify(`Kurulum hatası: ${d.error}`);
+          }}
+          className="px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition bg-emerald-600 hover:bg-emerald-500 text-white"
+        >
+          Antigravity'ye Tek Tıkla Kur
+        </button>
+        <button
+          onClick={toggle}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+            active ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+          }`}
+        >
+          <Power className="w-3.5 h-3.5" />
+          {active ? 'Tüneli Durdur' : 'Uzaktan Erişimi Başlat'}
+        </button>
+      </div>
 
       {tunnel.error && (
         <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
