@@ -8,6 +8,7 @@ const opt = (v, fn) => v === undefined || fn(v);
 const stroke = v => v === undefined || (v && typeof v === 'object' && COLOR.test(v.color || '') && num(v.width, 0.5, 64));
 
 // Eklentiye gönderilebilecek tek işlem listesi. Serbest betik yok: her işlem şemalıdır.
+export const WEIGHTS = ['light', 'regular', 'medium', 'semibold', 'bold', 'extrabold', 'black'];
 export const OPS = {
   ping: () => true,
   'doc.snapshot': () => true,
@@ -18,7 +19,7 @@ export const OPS = {
   // y mutlak üst kenar; afterLayer verilirse o katmanın alt kenarı + gap (gerçek Photoshop ölçüsüyle).
   'layer.text': a => name(a.name) && str(a.contents, 600) && num(a.x, -8000, 8000) && num(a.size, 4, 800) && COLOR.test(a.color || '')
     && (a.afterLayer !== undefined ? name(a.afterLayer) && opt(a.gap, v => num(v, -2000, 2000)) : num(a.y, -8000, 8000))
-    && opt(a.font, v => str(v, 120)) && opt(a.weight, v => v === 'regular' || v === 'bold')
+    && opt(a.font, v => str(v, 120)) && opt(a.weight, v => WEIGHTS.includes(v))
     && opt(a.tracking, v => num(v, -200, 1000)) && opt(a.leading, v => num(v, 4, 2000))
     && opt(a.align, v => v === 'left' || v === 'center' || v === 'right') && opt(a.maxWidth, v => num(v, 16, 8000)),
   'shape.rect': a => name(a.name) && num(a.w, 1, 8000) && num(a.h, 1, 8000) && num(a.x, -8000, 8000) && COLOR.test(a.color || '')
@@ -38,6 +39,7 @@ export const OPS = {
     && opt(a.opacityStart, v => num(v, 0, 100)) && opt(a.opacityEnd, v => num(v, 0, 100)),
   'shape.arrow': a => name(a.name) && num(a.w, 8, 2000) && num(a.x, -8000, 8000) && num(a.y, -8000, 8000)
     && COLOR.test(a.color || '') && opt(a.thickness, v => num(v, 1, 200)) && opt(a.direction, v => v === 'left' || v === 'right'),
+  'fonts.list': a => opt(a.family, v => str(v, 120)),
   'layer.shadow': a => name(a.name) && opt(a.color, v => COLOR.test(v)) && opt(a.opacity, v => num(v, 0, 100))
     && opt(a.blur, v => num(v, 0, 250)) && opt(a.distance, v => num(v, 0, 250)) && opt(a.angle, v => num(v, -360, 360)),
   'mask.subject': a => name(a.name),
