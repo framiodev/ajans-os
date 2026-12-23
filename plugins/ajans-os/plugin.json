@@ -1,0 +1,9 @@
+{
+  "name": "ajans-os",
+  "version": "1.14.0",
+  "description": "FramioMedia AjansOS Studio — Adobe Photoshop Pro MCP ve Kreatif Direktör beceri paketi",
+  "mcpConfig": "./mcp_config.json",
+  "skills": [
+    "./skills/ajans-os-designer/SKILL.md"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ajans-os": {
+      "command": "node",
+      "args": ["../../backend/mcp/mcpServer.mjs"]
+    }
+  }
+}

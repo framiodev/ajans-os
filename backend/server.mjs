@@ -29,6 +29,8 @@ import { planFromText, applyEdits } from './services/calendarPlanner.mjs';
 import { aiStatus, researchCalendar, tagPhoto, directScene } from './services/aiPlanner.mjs';
 import { researchBrand } from './services/brandResearch.mjs';
 import { analyzeReference, compareWithReference } from './services/referenceAnalyzer.mjs';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { buildServer as buildMcpServer } from './mcp/mcpServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -38,7 +40,7 @@ const FRONTEND_DIST = path.resolve(__dirname, '../frontend/dist');
 const app = express();
 const PORT = process.env.PORT || 4010;
 
-app.use(localOnly);
+app.use((req, res, next) => (req.path === '/mcp' ? next() : localOnly(req, res, next)));
 app.use(express.json({ limit: '15mb' }));
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -542,7 +544,13 @@ app.post('/api/ps/snapshot', async (req, res) => {
 });
 
 // MCP köprüsü: stdio MCP sunucusu (backend/mcp/mcpServer.mjs) buraya çağrı yapar. Yalnızca loopback + belirteç.
-const MCP_OPS = new Set(['doc.create', 'doc.open', 'doc.save', 'layer.solid', 'layer.text', 'shape.rect', 'shape.ellipse', 'shape.behindText', 'shape.gradient', 'shape.arrow', 'layer.shadow', 'mask.subject', 'layer.setText', 'layer.setTextSize', 'layer.rename', 'group.create']);
+const MCP_OPS = new Set([
+  'doc.create', 'doc.open', 'doc.save', 'layer.solid', 'layer.text', 'layer.image',
+  'shape.rect', 'shape.ellipse', 'shape.behindText', 'shape.gradient', 'shape.arrow',
+  'layer.shadow', 'mask.subject', 'layer.setText', 'layer.setTextSize', 'layer.rename',
+  'layer.blend', 'layer.style', 'layer.adjust', 'layer.filter', 'layer.clip', 'layer.transform',
+  'group.create'
+]);
 const MCP_LOG = path.join(DATA_DIR, 'mcp-log.jsonl');
 app.post('/api/mcp/ops', async (req, res) => {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
@@ -566,6 +574,22 @@ app.post('/api/mcp/state', async (req, res) => {
   if (!local || req.headers['x-ajans-token'] !== BRIDGE_TOKEN) return res.status(403).json({ ok: false, error: 'Yetkisiz' });
   try { res.json({ ok: true, status: bridge.status(), snapshot: await bridge.request('doc.snapshot', {}) }); }
   catch (err) { res.status(502).json({ ok: false, error: err.message }); }
+});
+
+// Uzaktan erişilebilir (Streamable HTTP) MCP uç noktası — Cloudflare Tunnel / Tailscale Funnel ile güvenli kullanım
+app.post('/mcp', async (req, res) => {
+  const auth = String(req.headers.authorization || '');
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const tok = bearer || String(req.headers['x-ajans-token'] || '');
+  if (!tok || tok !== BRIDGE_TOKEN) return res.status(401).json({ ok: false, error: 'Geçersiz veya eksik Bearer token' });
+  try {
+    const mcp = buildMcpServer();
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await mcp.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (err) {
+    if (!res.headersSent) res.status(500).json({ ok: false, error: err.message });
+  }
 });
 
 app.get('/api/recipes', (_req, res) => res.json(listRecipes()));
