@@ -664,49 +664,134 @@ export default function App() {
           </div>
         </header>
 
-        {/* STUDIO VIEW */}
+        {/* STUDIO VIEW — DESIGNER COCKPIT */}
         {view === 'studio' && (
-          <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-            {/* Layers */}
-            <div className="w-full lg:w-60 shrink-0 border-r border-zinc-800 bg-zinc-900/40 flex flex-col">
-              <div className="px-3.5 py-2.5 border-b border-zinc-800 flex items-center justify-between text-xs">
-                <span className="font-semibold">Katmanlar (PSD)</span>
-                <span className="font-mono text-[11px] text-zinc-500">{layerTree ? `${layers.length} Katman` : '—'}</span>
+          <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-[#09090b]">
+            {/* Left Inspector: Live Copy + Photoshop Pro FX + Layers */}
+            <div className="w-full lg:w-80 shrink-0 border-r border-white/[0.07] bg-[#111114]/90 flex flex-col overflow-y-auto">
+              {/* Live Copy Editor */}
+              <div className="p-4 border-b border-white/[0.07] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Canlı Metinler</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-medium">{activeBrand?.name || 'Marka'}</span>
+                </div>
+                <input
+                  value={copy.eyebrow}
+                  onChange={e => setActiveCopy({ ...copy, eyebrow: e.target.value })}
+                  placeholder="Üst etiket (ör. YENİ SEZON)"
+                  className="w-full px-3 py-1.5 rounded-lg bg-zinc-950/90 border border-white/[0.08] text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-indigo-500"
+                />
+                <input
+                  value={copy.title}
+                  onChange={e => setActiveCopy({ ...copy, title: e.target.value })}
+                  placeholder="Ana başlık..."
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950/90 border border-white/[0.08] text-xs font-semibold text-white placeholder-zinc-600 focus:outline-none focus:border-indigo-500"
+                />
+                <textarea
+                  rows={2}
+                  value={copy.desc}
+                  onChange={e => setActiveCopy({ ...copy, desc: e.target.value })}
+                  placeholder="Kısa açıklama..."
+                  className="w-full px-3 py-1.5 rounded-lg bg-zinc-950/90 border border-white/[0.08] text-xs text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-indigo-500 resize-none"
+                />
+                <input
+                  value={copy.cta}
+                  onChange={e => setActiveCopy({ ...copy, cta: e.target.value })}
+                  placeholder="Buton / CTA (ör. Hemen Keşfet)"
+                  className="w-full px-3 py-1.5 rounded-lg bg-zinc-950/90 border border-white/[0.08] text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-indigo-500"
+                />
               </div>
-              <div className="p-2 space-y-0.5 text-xs flex-1 overflow-y-auto">
-                {!layerTree && (
-                  <div className="px-2.5 py-3 text-[11px] text-zinc-500 leading-relaxed">
-                    Henüz Photoshop çıktısı yok. <b className="text-zinc-300">Photoshop PSD Üret</b> ile oluşturduğunuzda gerçek katman ağacı burada görünür.
-                  </div>
-                )}
-                {layers.map((l, i) => (
-                  <div
-                    key={`${i}-${l.name}`}
-                    style={{ paddingLeft: 10 + l.depth * 14 }}
-                    onClick={() => setSelectedLayer(l.name)}
-                    className={`flex items-center justify-between px-2.5 py-2 rounded cursor-pointer transition ${
-                      selectedLayer === l.name ? 'bg-zinc-800 border-l-2 border-indigo-400 text-white' : 'text-zinc-300 hover:bg-zinc-800/50'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 truncate">
-                      <span className="font-mono text-[10px] text-indigo-400">{l.type}</span> {l.name}
-                    </span>
-                    <span className="text-[10px] text-zinc-500">{l.opacity}</span>
-                  </div>
-                ))}
+
+              {/* Photoshop Pro Finishing Effects */}
+              <div className="p-4 border-b border-white/[0.07] space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Photoshop Pro Efektleri</span>
+                  <span className="text-[10px] text-emerald-400 font-mono">FX</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'cinematic', label: 'Sinematik' },
+                    { id: 'warm', label: 'Sıcak' },
+                    { id: 'cool', label: 'Soğuk' },
+                    { id: 'high-contrast', label: 'Kontrast' },
+                    { id: 'none', label: 'Doğal' }
+                  ].map(g => (
+                    <button
+                      key={g.id}
+                      onClick={() => setProEffects(p => ({ ...p, colorGrade: g.id }))}
+                      className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer border ${
+                        proEffects.colorGrade === g.id
+                          ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-200'
+                          : 'bg-zinc-950/70 border-white/[0.06] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <label className="flex-1 flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-950/70 border border-white/[0.06] text-[11px] text-zinc-300 cursor-pointer">
+                    <span>Vinyet</span>
+                    <input
+                      type="checkbox"
+                      checked={proEffects.vignette}
+                      onChange={e => setProEffects(p => ({ ...p, vignette: e.target.checked }))}
+                      className="accent-indigo-500"
+                    />
+                  </label>
+                  <label className="flex-1 flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-zinc-950/70 border border-white/[0.06] text-[11px] text-zinc-300 cursor-pointer">
+                    <span>CTA Işıma</span>
+                    <input
+                      type="checkbox"
+                      checked={proEffects.glowAccent}
+                      onChange={e => setProEffects(p => ({ ...p, glowAccent: e.target.checked }))}
+                      className="accent-indigo-500"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* PSD Layers */}
+              <div className="flex-1 flex flex-col min-h-[160px]">
+                <div className="px-4 py-2.5 border-b border-white/[0.07] flex items-center justify-between text-xs">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Katmanlar (PSD)</span>
+                  <span className="font-mono text-[10px] text-zinc-500">{layerTree ? `${layers.length} Katman` : '—'}</span>
+                </div>
+                <div className="p-2 space-y-0.5 text-xs flex-1 overflow-y-auto">
+                  {!layerTree && (
+                    <div className="px-2.5 py-3 text-[11px] text-zinc-500 leading-relaxed">
+                      Üretim sonrası gerçek Photoshop katman ağacı burada görünür.
+                    </div>
+                  )}
+                  {layers.map((l, i) => (
+                    <div
+                      key={`${i}-${l.name}`}
+                      style={{ paddingLeft: 10 + l.depth * 14 }}
+                      onClick={() => setSelectedLayer(l.name)}
+                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer transition ${
+                        selectedLayer === l.name ? 'bg-indigo-500/20 border-l-2 border-indigo-400 text-white' : 'text-zinc-300 hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span className="font-mono text-[10px] text-indigo-400">{l.type}</span> {l.name}
+                      </span>
+                      <span className="text-[10px] text-zinc-500">{l.opacity}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 
-            {/* Canvas */}
-            <div className="flex-1 flex flex-col min-w-0 bg-zinc-950">
-              <div className="px-4 py-2 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1 bg-zinc-900 p-0.5 rounded-lg border border-zinc-800">
+            {/* Center Stage: Figma-style Dot-Grid Canvas */}
+            <div className="flex-1 flex flex-col min-w-0 relative bg-[#09090b] bg-[radial-gradient(rgba(255,255,255,0.06)_1px,transparent_1px)] [background-size:20px_20px]">
+              <div className="px-4 py-2.5 border-b border-white/[0.07] bg-[#111114]/80 backdrop-blur-md flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-white/[0.07]">
                   {(['post', 'story', 'linkedin'] as FormatId[]).map(f => (
                     <button
                       key={f}
                       onClick={() => setFormat(f)}
-                      className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                        format === f ? 'bg-indigo-500 text-white font-medium' : 'text-zinc-400 hover:text-zinc-100'
+                      className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                        format === f ? 'bg-indigo-600 text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-100'
                       }`}
                     >
                       {f === 'post' ? 'Post 4:5' : f === 'story' ? 'Story 9:16' : 'LinkedIn 16:9'}
@@ -715,25 +800,25 @@ export default function App() {
                 </div>
                 <div className="flex items-center gap-3 text-[11px] text-zinc-400">
                   <label className="flex items-center gap-1.5">
-                    Düzen
-                    <select value={recipeId} onChange={e => setRecipeId(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-1.5 py-0.5 text-zinc-200 text-[11px]">
+                    Tarif
+                    <select value={recipeId} onChange={e => setRecipeId(e.target.value)} className="bg-zinc-950 border border-white/[0.08] rounded-lg px-2 py-1 text-zinc-200 text-[11px] focus:outline-none focus:border-indigo-500">
                       <option value="">Otomatik (marka ailesi)</option>
                       {recipes.map(r => <option key={r.id} value={r.id} title={r.description}>{r.name}</option>)}
                     </select>
                   </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
+                  <label className="flex items-center gap-1.5 cursor-pointer hover:text-zinc-200">
                     <input type="checkbox" checked={showGrid} onChange={e => setShowGrid(e.target.checked)} className="accent-indigo-500" /> Grid
                   </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" checked={showSafe} onChange={e => setShowSafe(e.target.checked)} className="accent-indigo-500" /> Safe Zone
+                  <label className="flex items-center gap-1.5 cursor-pointer hover:text-zinc-200">
+                    <input type="checkbox" checked={showSafe} onChange={e => setShowSafe(e.target.checked)} className="accent-indigo-500" /> Safe
                   </label>
-                  <span className="font-mono">{artSize.label}</span>
+                  <span className="font-mono text-zinc-500">{artSize.label}</span>
                 </div>
               </div>
 
               <div className="flex-1 flex flex-col items-center justify-center p-6 overflow-auto gap-3">
                 <div
-                  className="relative rounded-xl overflow-hidden shadow-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center"
+                  className="relative rounded-2xl overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65)] bg-[#111114] border border-white/[0.1] flex items-center justify-center ring-1 ring-indigo-500/10"
                   style={{ width: artSize.w, height: artSize.h }}
                 >
                   {lastPngPath ? (
@@ -745,45 +830,55 @@ export default function App() {
                       onError={() => notify('Önizleme yüklenemedi (PNG bulunamadı).')}
                     />
                   ) : (
-                    <div className="px-6 text-center text-[11px] text-zinc-500 leading-relaxed">
-                      <div className="text-zinc-300 text-xs font-semibold mb-1.5">Henüz önizleme yok</div>
-                      Photoshop bağlıyken <b className="text-zinc-300">Photoshop PSD Üret</b>'e basın. Burada Photoshop'un ürettiği gerçek görsel görünür.
-                      {!psStatus.connected && <div className="mt-2 text-amber-400">Photoshop şu an bağlı değil.</div>}
+                    <div className="px-8 text-center space-y-2.5">
+                      <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mx-auto text-indigo-400">
+                        <Layers className="w-5 h-5" />
+                      </div>
+                      <div className="text-zinc-200 text-sm font-semibold">Stüdyo Hazır</div>
+                      <p className="text-[11px] text-zinc-500 leading-relaxed max-w-[230px] mx-auto">
+                        Soldan metinleri ve <b className="text-zinc-300">Photoshop Pro Efektleri</b>ni seçip <b className="text-indigo-300">Photoshop PSD Üret</b>'e basın.
+                      </p>
+                      {!psStatus.connected && <div className="text-[11px] text-amber-400">Photoshop eklentisi bağlı değil.</div>}
                     </div>
                   )}
                   {showGrid && <div className="absolute inset-0 pointer-events-none grid-overlay" />}
                   {showSafe && <div className="absolute inset-5 pointer-events-none safe-zone rounded" />}
                 </div>
                 {genInfo && (
-                  <div className="text-[11px] text-zinc-400 max-w-md text-center space-y-0.5">
-                    {genInfo.recipe && <div>Düzen: <span className="text-zinc-200">{genInfo.recipe}</span></div>}
+                  <div className="text-[11px] text-zinc-400 max-w-md text-center space-y-0.5 bg-[#111114]/90 px-3.5 py-2 rounded-xl border border-white/[0.07]">
+                    {genInfo.recipe && <div>Tarif: <span className="text-zinc-200 font-medium">{genInfo.recipe}</span></div>}
                     {genInfo.warnings.map((w, i) => <div key={`w${i}`} className="text-amber-400">⚠ {w}</div>)}
                     {genInfo.notes.map((n, i) => <div key={`n${i}`} className="text-zinc-500">{n}</div>)}
                   </div>
                 )}
               </div>
 
-              <div className="p-3.5 border-t border-zinc-800 bg-zinc-900/50">
-                <div className="flex items-center gap-2">
+              <div className="p-3.5 border-t border-white/[0.07] bg-[#111114]/90 backdrop-blur-md">
+                <div className="flex items-center gap-2 max-w-3xl mx-auto">
                   <input
                     value={revInput}
                     onChange={e => setRevInput(e.target.value)}
-                    placeholder="Photoshop MCP'ye Türkçe revize ver... (örn. Başlığı büyüt, kontrastı artır)"
-                    className="flex-1 px-3.5 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs focus:outline-none"
+                    onKeyDown={e => e.key === 'Enter' && handleRevision()}
+                    placeholder="Photoshop'a Türkçe revize ver... (örn. Başlığı 8 punto büyüt, CTA'yı büyüt)"
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-zinc-950 border border-white/[0.08] text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
                   />
-                  <button onClick={handleRevision} className="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold cursor-pointer">
-                    MCP ile Uygula
+                  <button onClick={handleRevision} className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold cursor-pointer transition shadow-sm">
+                    Revize Uygula
                   </button>
                 </div>
-                {revStatus && <div className="text-[11px] text-emerald-400 mt-1.5">{revStatus}</div>}
+                {revStatus && <div className="text-[11px] text-emerald-400 mt-1.5 text-center">{revStatus}</div>}
               </div>
             </div>
 
-            {/* QA Panel */}
-            <div className="w-full lg:w-72 shrink-0 border-l border-zinc-800 bg-zinc-900/40 p-4 space-y-5 overflow-y-auto">
+            {/* Right Panel: Vision QA & Hygiene */}
+            <div className="w-full lg:w-76 shrink-0 border-l border-white/[0.07] bg-[#111114]/90 p-4 space-y-5 overflow-y-auto">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Vision QA Denetimi</h2>
-                <span className="text-sm font-bold font-mono text-zinc-200">{qaScore === null ? '—' : `${qaScore} / 100`}</span>
+                <h2 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Vision QA & Hijyen</h2>
+                <span className={`text-sm font-bold font-mono px-2 py-0.5 rounded-lg ${
+                  qaScore === null ? 'bg-zinc-900 text-zinc-400' : qaScore >= 80 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
+                }`}>
+                  {qaScore === null ? '—' : `${qaScore}/100`}
+                </span>
               </div>
               <div className="space-y-3 text-xs">
                 {qaBars ? (
@@ -793,25 +888,33 @@ export default function App() {
                     ['Grid & Boşluk Dengesi', qaBars.grid],
                     ['Marka Kimliği Uyumu', qaBars.brandFit]
                   ].map(([label, val]) => (
-                    <div key={String(label)} className="space-y-1">
-                      <div className="flex justify-between"><span>{label}</span><span className="font-mono">{val}%</span></div>
-                      <div className="h-1.5 rounded-full bg-zinc-950 overflow-hidden"><div className="h-full bg-emerald-400" style={{ width: `${val}%` }} /></div>
+                    <div key={String(label)} className="space-y-1.5">
+                      <div className="flex justify-between text-[11px]"><span className="text-zinc-300">{label}</span><span className="font-mono text-zinc-400">{val}%</span></div>
+                      <div className="h-1.5 rounded-full bg-zinc-950 overflow-hidden">
+                        <div className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 rounded-full transition-all" style={{ width: `${val}%` }} />
+                      </div>
                     </div>
                   ))
                 ) : (
-                  <div className="text-zinc-500">Görsel puan yok. PSD ve PNG üretildikten sonra Gemini anahtarıyla denetleyin.</div>
-                )}
-                {qaChecks.map(c => (
-                  <div key={c.id} className="flex justify-between text-[11px]">
-                    <span className={c.ok ? 'text-zinc-400' : 'text-amber-400'}>{c.ok ? '✓' : '✗'} {c.label}</span>
-                    <span className="font-mono text-zinc-500">{c.detail || ''}</span>
+                  <div className="p-3 rounded-xl bg-zinc-950/70 border border-white/[0.06] text-[11px] text-zinc-500 leading-relaxed">
+                    PSD üretildiğinde otomatik QA ve katman hijyeni burada görünür.
                   </div>
-                ))}
+                )}
+                {qaChecks.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+                    {qaChecks.map(c => (
+                      <div key={c.id} className="flex justify-between text-[11px]">
+                        <span className={c.ok ? 'text-zinc-300' : 'text-amber-400'}>{c.ok ? '✓' : '✗'} {c.label}</span>
+                        <span className="font-mono text-zinc-500">{c.detail || ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs space-y-2">
-                <div className="font-semibold">Denetim Notu</div>
+              <div className="p-3.5 rounded-xl bg-zinc-950/80 border border-white/[0.07] text-xs space-y-2.5">
+                <div className="font-semibold text-zinc-200">Kreatif Direktör Notu</div>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">{qaCritique}</p>
-                <button onClick={handleRunQa} className="w-full py-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-xs font-medium cursor-pointer">
+                <button onClick={handleRunQa} className="w-full py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-white cursor-pointer transition">
                   QA Denetle
                 </button>
               </div>
