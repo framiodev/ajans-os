@@ -188,3 +188,16 @@ test('zit-baslik: üst ve alt başlık çakışmaz, tüm formatlarda sığar', (
     for (const o of ops) assert.ok(OPS[o.op](o.args), `${f} ${o.op}`);
   }
 });
+
+test('tipografi hiyerarşisi: büyük başlık extrabold + negatif tracking, gövde regular, fiyat black', () => {
+  const r = SEED_RECIPES.find(x => x.id === 'foto-hero');
+  const ops = compile(r, BRIEFS[0], 'post');
+  const t = n => ops.find(o => o.op === 'layer.text' && o.args.name === n)?.args;
+  assert.equal(t('Headline_H1').weight, 'extrabold');
+  assert.ok(t('Headline_H1').tracking < 0);
+  assert.equal(t('Subcopy_Body').weight, undefined);
+  assert.equal(t('CTA_Text').weight, 'bold');
+  const k = SEED_RECIPES.find(x => x.id === 'kampanya-fiyat');
+  const kops = compile(k, { ...BRIEFS[0], price: '499 TL' }, 'post');
+  assert.equal(kops.find(o => o.args.name === 'Price_Text').args.weight, 'black');
+});

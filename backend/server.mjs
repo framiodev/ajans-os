@@ -480,6 +480,16 @@ app.post('/api/mcp/state', async (req, res) => {
 
 app.get('/api/recipes', (_req, res) => res.json(listRecipes()));
 
+// Photoshop'ta kurulu yazı tipi ailesi ve stilleri (marka fontunun ağırlıkları var mı?)
+app.get('/api/ps/fonts', async (req, res) => {
+  try {
+    const family = typeof req.query.family === 'string' ? req.query.family.slice(0, 120) : undefined;
+    res.json({ ok: true, ...(await bridge.request('fonts.list', family ? { family } : {})) });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
 // Photoshop yetenek testi: yeni işlemlerin PS sürümünde çalışıp çalışmadığını tek tuşla raporlar.
 app.post('/api/ps/selftest', async (_req, res) => {
   try {

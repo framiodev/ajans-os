@@ -3,7 +3,7 @@ const photoshop = require('photoshop');
 const uxp = require('uxp');
 const { app, core, action, constants } = photoshop;
 const fsx = uxp.storage.localFileSystem;
-const PLUGIN_VERSION = '0.3.0';
+const PLUGIN_VERSION = '0.3.1';
 // Photoshop 28'de app.version boş gelebiliyor; sırayla farklı kaynaklardan oku.
 function psVersion() {
   try {
@@ -66,6 +66,16 @@ function kindOf(layer) {
 }
 
 function fontList() { try { return Array.from(app.fonts || []); } catch (e) { return []; } }
+// Ağırlık kademeleri: istenen kademe yoksa en yakın yedekler sırayla denenir (hangisinin kullanıldığı raporlanır).
+const WEIGHT_RX = {
+  light: /^light$|^thin$|extra.?light/i, regular: /^(regular|roman|normal|book)$/i, medium: /^medium$/i,
+  semibold: /semi.?bold|demi.?bold|^demi$/i, bold: /^bold$/i, extrabold: /extra.?bold|ultra.?bold|^heavy$/i, black: /^black$|^ultra$|^heavy$/i
+};
+const WEIGHT_CHAIN = {
+  light: ['light', 'regular'], regular: ['regular'], medium: ['medium', 'regular'], semibold: ['semibold', 'bold', 'medium'],
+  bold: ['bold', 'semibold', 'extrabold'], extrabold: ['extrabold', 'black', 'bold'], black: ['black', 'extrabold', 'bold']
+};
+const NOT_UPRIGHT = /italic|oblique/i;
 function resolveFont(name, weight) {
   if (!name) return { ps: undefined, found: undefined, weightFound: undefined };
   const fonts = fontList();
@@ -74,14 +84,19 @@ function resolveFont(name, weight) {
   if (exact) return { ps: exact.postScriptName, found: true, weightFound: weight ? undefined : true };
   const fam = fonts.filter(f => f.family === name || f.name === name);
   if (fam.length) {
-    const st = f => String(f.style || '');
-    let pick, weightFound = true;
-    if (weight === 'bold') {
-      pick = fam.find(f => /^bold$/i.test(st(f))) || fam.find(f => /bold/i.test(st(f)) && !/semi|demi|extra|black|italic|oblique/i.test(st(f)));
+    const upright = fam.filter(f => !NOT_UPRIGHT.test(String(f.style || '')));
+    const pool = upright.length ? upright : fam;
+    let pick, weightFound = true, used;
+    if (weight) {
+      const chain = WEIGHT_CHAIN[weight] || ['regular'];
+      for (let i = 0; i < chain.length && !pick; i++) {
+        pick = pool.find(f => WEIGHT_RX[chain[i]].test(String(f.style || '').trim()));
+        if (pick) { used = chain[i]; if (i > 0) weightFound = false; }
+      }
       if (!pick) weightFound = false;
     }
-    pick = pick || fam.find(f => /^(regular|roman|normal)$/i.test(st(f))) || fam[0];
-    return { ps: pick.postScriptName, found: true, weightFound };
+    pick = pick || pool.find(f => WEIGHT_RX.regular.test(String(f.style || '').trim())) || pool[0];
+    return { ps: pick.postScriptName, found: true, weightFound, weightUsed: used || 'regular' };
   }
   return { ps: undefined, found: false, weightFound: undefined };
 }
@@ -189,6 +204,17 @@ const handlers = {
     return { name: a.name };
   },
 
+  async 'fonts.list'(a) {
+    const fams = {};
+    for (const f of fontList()) {
+      const fam = f.family || f.name;
+      if (a.family && fam !== a.family) continue;
+      (fams[fam] = fams[fam] || []).push(String(f.style || ''));
+    }
+    const names = Object.keys(fams).sort();
+    return a.family ? { family: a.family, installed: names.length > 0, styles: fams[a.family] || [] } : { count: names.length, families: names.slice(0, 400) };
+  },
+
   async 'layer.text'(a) {
     const d = activeDoc(), f = resolveFont(a.font, a.weight);
     const warnings = [];
@@ -205,7 +231,7 @@ const handlers = {
       const cs = created.textItem.characterStyle;
       if (a.tracking !== undefined) { try { cs.tracking = a.tracking; } catch (e) { warnings.push('tracking uygulanamadı'); } }
       if (a.leading !== undefined) { try { cs.autoLeading = false; cs.leading = a.leading; } catch (e) { warnings.push('satır aralığı uygulanamadı'); } }
-      if (a.weight === 'bold' && f.weightFound === false) warnings.push('kalın stil bulunamadı, normal kullanıldı');
+      if (a.weight && a.weight !== 'regular' && f.weightFound === false) warnings.push(`${a.weight} stili yok, ${f.weightUsed} kullanıldı (${a.font})`);
       // Gerçek ölçüye göre yerleştir: üst kenar ve hizalama
       const b = boundsOf(created);
       let top = a.y;

@@ -54,7 +54,21 @@ export function sanitize(text) {
   return String(text ?? '').replace(ARROWS, '').replace(/[ \t]+/g, ' ').replace(/\s+\n/g, '\n').trim();
 }
 
-const charFactor = ({ caps, bold, tracking = 0 }) => (caps ? (bold ? 0.72 : 0.68) : (bold ? 0.58 : 0.54)) + tracking / 1000;
+const WEIGHT_EXTRA = { extrabold: 0.015, black: 0.03 };
+const charFactor = ({ caps, bold, tracking = 0, weight }) => (caps ? (bold ? 0.72 : 0.68) : (bold ? 0.58 : 0.54)) + tracking / 1000 + (WEIGHT_EXTRA[weight] || 0);
+// Yazı ağırlığı hiyerarşisi: büyük başlık Extra Bold/Black, vurgu etiketi Bold, gövde Regular.
+export function weightOf(item, size) {
+  if (item.weight) return item.weight;
+  if (!item.bold) return undefined;
+  if (/^Price/.test(item.name)) return 'black';
+  if (/^Headline/.test(item.name) && size >= 60) return 'extrabold';
+  return 'bold';
+}
+// Büyük başlıkta hafif negatif tracking profesyonel görünür; küçük/harf aralıklı etiketlerde dokunulmaz.
+export function trackingOf(item, size) {
+  if (item.tracking !== undefined) return item.tracking;
+  return /^(Headline|Price)/.test(item.name) && size >= 80 ? -12 : undefined;
+}
 
 export function wrapText(text, size, maxWidth, widthFactor = 0.56) {
   const perLine = Math.max(4, Math.floor(maxWidth / (size * widthFactor)));
@@ -423,7 +437,8 @@ function compileOnce(recipe, { brand, copy = {}, format = 'post', psdPath, pngPa
       const sc = (item.group === 'Copy' || item.group === 'CTA') ? scale : 1;
       const size = Math.round(pick(item.size, format) * sc);
       const maxW = Math.round(M.contentW * (pick(item.maxWidth, format) ?? 1) * (format === 'linkedin' ? 0.58 : 1));
-      const f = charFactor({ caps: item.upper, bold: item.bold, tracking: item.tracking });
+      const wt = weightOf(item, size), trk = trackingOf(item, size);
+      const f = charFactor({ caps: item.upper, bold: item.bold, tracking: trk, weight: wt });
       const lines = wrapText(text, size, maxW, f);
       const box = textBox(item, size, lines);
       const align = item.align || 'left';
@@ -432,8 +447,8 @@ function compileOnce(recipe, { brand, copy = {}, format = 'post', psdPath, pngPa
       const a = item.anchor || {};
       const args = {
         name: item.name, contents: lines.join('\n').slice(0, 600), x, size, color: col(item.color),
-        ...((isHeadingItem(item.name) ? fonts.heading : fonts.body) ? { font: isHeadingItem(item.name) ? fonts.heading : fonts.body } : {}), ...(item.bold ? { weight: 'bold' } : {}),
-        ...(item.tracking ? { tracking: item.tracking } : {}), ...(item.leadingMul ? { leading: box.lead } : {}),
+        ...((isHeadingItem(item.name) ? fonts.heading : fonts.body) ? { font: isHeadingItem(item.name) ? fonts.heading : fonts.body } : {}), ...(wt ? { weight: wt } : {}),
+        ...(trk ? { tracking: trk } : {}), ...(item.leadingMul ? { leading: box.lead } : {}),
         ...(align !== 'left' ? { align } : {})
       };
       let top;
