@@ -615,7 +615,11 @@ app.post('/api/mcp/install-antigravity', (_req, res) => {
         try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { cfg = {}; }
       }
       if (!cfg.mcpServers || typeof cfg.mcpServers !== 'object') cfg.mcpServers = {};
-      cfg.mcpServers['ajans-os'] = { command: 'node', args: [mcpScript] };
+      cfg.mcpServers['ajans-os'] = {
+        command: 'node',
+        args: [mcpScript],
+        env: { AJANSOS_PORT: String(PORT), AJANSOS_TOKEN: BRIDGE_TOKEN }
+      };
       fs.writeFileSync(file, JSON.stringify(cfg, null, 2), 'utf8');
       written.push(file);
     }

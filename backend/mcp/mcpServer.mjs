@@ -7,18 +7,25 @@ import { z } from 'zod';
 
 const PORTS = process.env.AJANSOS_PORT ? [Number(process.env.AJANSOS_PORT)] : [4190, 4010];
 let baseUrl = null;
-let token = null;
+let token = process.env.AJANSOS_TOKEN || null;
 
 async function ensureConnection() {
   if (baseUrl && token) return;
+  const errs = [];
   for (const p of PORTS) {
-    const candidate = `http://127.0.0.1:${p}`;
-    try {
-      const info = await fetch(`${candidate}/api/ps/info`, { signal: AbortSignal.timeout(2000) }).then(r => r.json());
-      if (info?.token) { baseUrl = candidate; token = info.token; return; }
-    } catch {}
+    for (const host of ['127.0.0.1', 'localhost']) {
+      const candidate = `http://${host}:${p}`;
+      try {
+        const res = await fetch(`${candidate}/api/ps/info`, { signal: AbortSignal.timeout(4000) });
+        const info = await res.json();
+        if (info?.token) { baseUrl = candidate; token = info.token; return; }
+        errs.push(`${candidate}: token yok (HTTP ${res.status})`);
+      } catch (e) {
+        errs.push(`${candidate}: ${e?.cause?.code || e?.message || e}`);
+      }
+    }
   }
-  throw new Error('AjansOS uygulaması çalışmıyor (port 4190/4010 erişilemedi). Önce AjansOS Studio\'yu açın.');
+  throw new Error(`AjansOS uygulaması erişilemedi (${errs.slice(0, 2).join('; ')}).`);
 }
 
 async function api(path, body, method = 'POST') {
