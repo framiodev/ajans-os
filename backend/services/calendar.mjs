@@ -71,7 +71,7 @@ export function planJobs(calendar, { photos = [], generated = [], kit = {}, prov
       if (!hero && wantsPhoto && photos.length) {
         let pick = chosenByItem.get('p');
         if (!pick) {
-          pick = pickHero(photos, { format, recipe: item.recipe, query: item.photoQuery }, used, analyze);
+          pick = pickHero(photos, { format, recipe: item.recipe, query: [item.photoQuery, item.scene].filter(Boolean).join(' ') }, used, analyze);
           chosenByItem.set('p', pick);
           if (pick) used.set(pick.path, (used.get(pick.path) || 0) + 1);
         }

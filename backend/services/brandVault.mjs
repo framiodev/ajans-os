@@ -160,3 +160,14 @@ export function kitReadiness(kit, assets, dbBrand = {}) {
   ];
   return { score: items.filter(i => i.ok).length, total: items.length, items };
 }
+
+// ---- Fotoğraf etiketleri (görsel model çıktısı); dosya değişirse anahtar değişir, eski etiket geçersiz sayılır ----
+const tagKey = a => `${a.name}|${a.size}|${a.mtimeMs}`;
+export function readTags(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, 'photos.tags.json'), 'utf8')); } catch { return {}; } }
+export function writeTags(dir, map) { ensureVault(dir); fs.writeFileSync(path.join(dir, 'photos.tags.json'), JSON.stringify(map, null, 2), 'utf8'); }
+export function setTag(dir, asset, tags) { const m = readTags(dir); m[tagKey(asset)] = tags; writeTags(dir, m); }
+// Fotoğraf listesine etiket metni ekler (varsa).
+export function withTags(dir, photos) {
+  const m = readTags(dir);
+  return photos.map(a => { const t = m[tagKey(a)]; return t ? { ...a, tags: [t.subject, ...(t.tags || [])].join(' '), tagInfo: t } : a; });
+}

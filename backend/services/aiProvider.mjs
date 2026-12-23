@@ -3,7 +3,7 @@ import { db } from '../db.mjs';
 const FORMATS = ['Post 4:5', 'Story 9:16', 'Carousel', 'Reels Fikri'];
 const MODEL_RE = /^[A-Za-z0-9._:-]{3,80}$/;
 
-function getModel(key, fallback) {
+export function getModel(key, fallback) {
   const v = getSetting(key);
   return MODEL_RE.test(v) ? v : fallback;
 }
@@ -49,7 +49,7 @@ export function validateStrategy(obj) {
   return { summary: str(obj.summary, 600), items };
 }
 
-async function postJson(url, headers, body, { retries = 1, timeoutMs = 90000 } = {}) {
+export async function postJson(url, headers, body, { retries = 1, timeoutMs = 90000 } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -65,14 +65,14 @@ async function postJson(url, headers, body, { retries = 1, timeoutMs = 90000 } =
   throw lastErr;
 }
 
-function logCost({ provider, model, input, output, purpose, brandId }) {
+export function logCost({ provider, model, input, output, purpose, brandId }) {
   try {
     db.prepare('INSERT INTO cost_ledger (provider, model, input_tokens, output_tokens, purpose, brand_id) VALUES (?, ?, ?, ?, ?, ?)')
       .run(provider, model, Number(input) || 0, Number(output) || 0, purpose, brandId || '');
   } catch {}
 }
 
-function getSetting(key) {
+export function getSetting(key) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   return row ? row.value.trim() : '';
 }
