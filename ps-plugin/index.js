@@ -532,6 +532,25 @@ const handlers = {
     return { name: a.name, bounds: boundsOf(findLayer(a.name)) };
   },
 
+  async 'layer.delete'(a) {
+    const l = findLayer(a.name);
+    await modal('AjansOS: katman sil', async () => { await l.delete(); });
+    return { name: a.name, deleted: true };
+  },
+
+  async 'layer.reorder'(a) {
+    const l = findLayer(a.name);
+    const map = { front: 'front', back: 'back', forward: 'next', backward: 'previous' };
+    const targetVal = map[a.position] || 'front';
+    await modal('AjansOS: katman sırası', async () => {
+      await action.batchPlay([
+        { _obj: 'select', _target: [{ _ref: 'layer', _id: l.id }], makeVisible: false, _options: { dialogOptions: 'dontDisplay' } },
+        { _obj: 'move', _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }], to: { _ref: 'layer', _enum: 'ordinal', _value: targetVal }, _options: { dialogOptions: 'dontDisplay' } }
+      ], {});
+    });
+    return { name: a.name, position: a.position };
+  },
+
   async 'group.create'(a) {
     const d = activeDoc();
     const layers = [];

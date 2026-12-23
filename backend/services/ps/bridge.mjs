@@ -67,6 +67,8 @@ export const OPS = {
     && opt(a.angle, v => num(v, -360, 360))
     && opt(a.scaleX, v => num(v, 1, 1000)) && opt(a.scaleY, v => num(v, 1, 1000))
     && opt(a.dx, v => num(v, -8000, 8000)) && opt(a.dy, v => num(v, -8000, 8000)),
+  'layer.delete': a => name(a.name),
+  'layer.reorder': a => name(a.name) && ['front', 'back', 'forward', 'backward'].includes(a.position),
   'group.create': a => name(a.name) && Array.isArray(a.layers) && a.layers.length <= 50 && a.layers.every(name) && opt(a.skipMissing, v => typeof v === 'boolean')
 };
 

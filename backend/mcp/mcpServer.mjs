@@ -68,11 +68,12 @@ async function api(reqPath, body, method = 'POST') {
 // Katman ağacı özeti: her işlemden sonra istemci durumu görsün.
 export function summarize(snapshot) {
   if (!snapshot) return 'Belge yok.';
+  const doc = snapshot.doc || snapshot;
   const layers = snapshot.layers || snapshot.tree || [];
   const lines = [];
   const walk = (ls, d) => { for (const l of ls || []) { lines.push(`${'  '.repeat(d)}- ${l.name}${l.kind ? ` [${l.kind}]` : ''}${l.bounds ? ` ${JSON.stringify(l.bounds)}` : ''}`); if (l.layers) walk(l.layers, d + 1); } };
   walk(layers, 0);
-  return `${snapshot.name || 'belge'} ${snapshot.width || '?'}x${snapshot.height || '?'}\n${lines.join('\n') || '(katman yok)'}`;
+  return `${doc.name || 'belge'} ${doc.width || '?'}x${doc.height || '?'}\n${lines.join('\n') || '(katman yok)'}`;
 }
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -87,7 +88,7 @@ async function run(ops) {
 }
 
 export function buildServer() {
-  const server = new McpServer({ name: 'ajans-os', version: '0.1.0' });
+  const server = new McpServer({ name: 'ajans-os', version: '0.4.0' });
 
   server.registerTool('doc_state', { description: 'Photoshop bağlantısı ve açık belgenin katman ağacı özeti.' }, async () => {
     try { const j = await api('/api/mcp/state'); return text(`Photoshop: ${j.status?.connected ? 'bağlı' : 'bağlı değil'}\n${summarize(j.snapshot)}`); } catch (e) { return fail(e); }
@@ -98,16 +99,40 @@ export function buildServer() {
     ({ path }) => run([{ op: 'doc.open', args: { path } }]));
   server.registerTool('doc_save', { description: 'Belgeyi PSD olarak kaydeder, isteğe bağlı PNG dışa aktarır.', inputSchema: { psdPath: z.string().regex(/\.psd$/i), pngPath: z.string().regex(/\.png$/i).optional() } },
     args => run([{ op: 'doc.save', args }]));
-  server.registerTool('text_add', { description: 'Metin katmanı ekler.', inputSchema: { name: z.string().max(120), contents: z.string().max(600), x: z.number(), y: z.number(), size: z.number().min(4).max(800), color, bold: z.boolean().optional(), align: z.enum(['left', 'center', 'right']).optional(), maxWidth: z.number().optional() } },
-    ({ bold, ...a }) => run([{ op: 'layer.text', args: { ...a, ...(bold ? { weight: 'bold' } : {}) } }]));
+  server.registerTool('text_add', {
+    description: 'Metin katmanı ekler (font, ağırlık, harf/satır aralığı destekli).',
+    inputSchema: {
+      name: z.string().max(120), contents: z.string().max(600), x: z.number(), y: z.number(),
+      size: z.number().min(4).max(800), color,
+      font: z.string().max(120).optional(),
+      weight: z.enum(['light', 'regular', 'medium', 'semibold', 'bold', 'extrabold', 'black']).optional(),
+      bold: z.boolean().optional(),
+      tracking: z.number().min(-200).max(1000).optional(),
+      leading: z.number().min(4).max(2000).optional(),
+      align: z.enum(['left', 'center', 'right']).optional(),
+      maxWidth: z.number().optional()
+    }
+  }, ({ bold, weight, ...a }) => run([{ op: 'layer.text', args: { ...a, ...(weight ? { weight } : bold ? { weight: 'bold' } : {}) } }]));
   server.registerTool('text_set', { description: 'Mevcut metin katmanının içeriğini değiştirir.', inputSchema: { name: z.string().max(120), contents: z.string().max(600) } },
     args => run([{ op: 'layer.setText', args }]));
-  server.registerTool('shape_rect', { description: 'Dikdörtgen/yuvarlak köşeli şekil ekler.', inputSchema: { name: z.string().max(120), x: z.number(), y: z.number(), w: z.number(), h: z.number(), color, radius: z.number().optional(), opacity: z.number().min(0).max(100).optional() } },
-    args => run([{ op: 'shape.rect', args }]));
+  server.registerTool('shape_rect', {
+    description: 'Dikdörtgen/yuvarlak köşeli şekil ekler (opsiyonel kenarlık/stroke destekli).',
+    inputSchema: {
+      name: z.string().max(120), x: z.number(), y: z.number(), w: z.number(), h: z.number(), color,
+      radius: z.number().optional(), opacity: z.number().min(0).max(100).optional(),
+      strokeColor: color.optional(), strokeWidth: z.number().min(0.5).max(64).optional()
+    }
+  }, ({ strokeColor, strokeWidth, ...a }) => run([{ op: 'shape.rect', args: { ...a, ...(strokeColor ? { stroke: { color: strokeColor, width: strokeWidth || 2 } } : {}) } }]));
   server.registerTool('shape_ellipse', { description: 'Elips/daire ekler.', inputSchema: { name: z.string().max(120), x: z.number(), y: z.number(), w: z.number(), h: z.number(), color, opacity: z.number().min(0).max(100).optional() } },
     args => run([{ op: 'shape.ellipse', args }]));
   server.registerTool('layer_rename', { description: 'Katmanı yeniden adlandırır.', inputSchema: { from: z.string().max(120), to: z.string().max(120) } },
     args => run([{ op: 'layer.rename', args }]));
+  server.registerTool('layer_delete', { description: 'Belirtilen katmanı belgeden siler.', inputSchema: { name: z.string().max(120) } },
+    args => run([{ op: 'layer.delete', args }]));
+  server.registerTool('layer_reorder', { description: 'Katmanın z-order sırasını değiştirir (front=en üste, back=en alta, forward=bir üste, backward=bir alta).', inputSchema: { name: z.string().max(120), position: z.enum(['front', 'back', 'forward', 'backward']) } },
+    args => run([{ op: 'layer.reorder', args }]));
+  server.registerTool('mask_subject', { description: 'Katmandaki ana konuyu (ör. otobüs/ürün) otomatik seçip arka planını maskeler (dekupe).', inputSchema: { name: z.string().max(120) } },
+    args => run([{ op: 'mask.subject', args }]));
   server.registerTool('layer_image', { description: 'Görseli belirtilen kutuya cover olarak yerleştirir.', inputSchema: { name: z.string().max(120), path: z.string().max(500), x: z.number(), y: z.number(), w: z.number(), h: z.number() } },
     args => run([{ op: 'layer.image', args }]));
   server.registerTool('shape_gradient', { description: 'Kanvası kaplayan sinematik gradyan/scrim katmanı ekler.', inputSchema: { name: z.string().max(120), color, angle: z.number().min(-360).max(360).optional(), opacityStart: z.number().min(0).max(100).optional(), opacityEnd: z.number().min(0).max(100).optional() } },
@@ -128,8 +153,22 @@ export function buildServer() {
     args => run([{ op: 'layer.transform', args }]));
   server.registerTool('group_create', { description: 'Belirtilen katmanları bir grupta toplar.', inputSchema: { name: z.string().max(120), layers: z.array(z.string().max(120)).max(50), skipMissing: z.boolean().optional() } },
     args => run([{ op: 'group.create', args }]));
-  server.registerTool('brands_list', { description: 'AjansOS içindeki tüm markaları (renkler, font, ton, klasör) listeler.' }, async () => {
-    try { const list = await api('/api/brands', null, 'GET'); return text(JSON.stringify(list, null, 2)); } catch (e) { return fail(e); }
+  server.registerTool('brands_list', { description: 'AjansOS içindeki tüm markaları (renkler, font, ton, gerçek klasör ve logo/fotoğraf yolları) listeler.' }, async () => {
+    try {
+      const list = await api('/api/brands', null, 'GET');
+      const enriched = await Promise.all((Array.isArray(list) ? list : []).map(async (b) => {
+        try {
+          const v = await api(`/api/brands/${encodeURIComponent(b.id)}/vault`, null, 'GET');
+          return {
+            ...b,
+            assets_dir: b.assets_dir || v.dir || '',
+            logos: (v.files?.logo || []).map(f => f.fullPath || f.path || f.name),
+            photos: (v.files?.photos || []).map(f => f.fullPath || f.path || f.name)
+          };
+        } catch { return b; }
+      }));
+      return text(JSON.stringify(enriched, null, 2));
+    } catch (e) { return fail(e); }
   });
   server.registerTool('fonts_list', { description: 'Photoshop\'ta yüklü fontları listeler (opsiyonel aile filtresi ile).', inputSchema: { family: z.string().max(120).optional() } }, async ({ family }) => {
     try { const q = family ? `?family=${encodeURIComponent(family)}` : ''; const j = await api(`/api/ps/fonts${q}`, null, 'GET'); return text(JSON.stringify(j.fonts || j, null, 2)); } catch (e) { return fail(e); }
@@ -147,7 +186,15 @@ export function buildServer() {
   }, async (args) => {
     try {
       const j = await api('/api/ps/generate', { ...args, autoQa: false });
-      return text(`PSD üretildi: ${j.psdPath}\nPNG: ${j.pngPath || 'yok'}\nTarif: ${j.recipe?.name || ''}\nHijyen: ${j.lint?.ok ? 'GEÇTİ' : 'HATALI'}\n${summarize({ name: j.recipe?.name, layers: j.layers })}`);
+      const failed = (j.lint?.checks || []).filter(c => !c.ok).map(c => `  - ${c.label}${c.detail ? ` (${c.detail})` : ''}`);
+      return text([
+        `PSD üretildi: ${j.psdPath}`,
+        `PNG: ${j.pngPath || 'yok'}`,
+        `Tarif: ${j.recipe?.name || ''}`,
+        `Hijyen: ${j.lint?.ok ? 'GEÇTİ' : 'HATALI'}`,
+        ...(failed.length ? ['Başarısız Hijyen Kontrolleri:', ...failed] : []),
+        summarize({ doc: { name: j.recipe?.name }, layers: j.layers })
+      ].join('\n'));
     } catch (e) { return fail(e); }
   });
   return server;

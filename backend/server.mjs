@@ -550,6 +550,7 @@ const MCP_OPS = new Set([
   'shape.rect', 'shape.ellipse', 'shape.behindText', 'shape.gradient', 'shape.arrow',
   'layer.shadow', 'mask.subject', 'layer.setText', 'layer.setTextSize', 'layer.rename',
   'layer.blend', 'layer.style', 'layer.adjust', 'layer.filter', 'layer.clip', 'layer.transform',
+  'layer.delete', 'layer.reorder',
   'group.create'
 ]);
 const MCP_LOG = path.join(DATA_DIR, 'mcp-log.jsonl');
