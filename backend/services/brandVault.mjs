@@ -31,7 +31,8 @@ export function ensureVault(dir) {
 }
 
 const DEFAULT_KIT = {
-  version: 1, fontHeading: '', fontBody: '', colors: {}, tone: '', forbidden: [], logo: { onDark: '', onLight: '' }, notes: ''
+  version: 1, fontHeading: '', fontBody: '', colors: {}, tone: '', forbidden: [], logo: { onDark: '', onLight: '' }, notes: '',
+  contact: { phone: '', web: '', whatsapp: '' }, hashtags: [], references: [], ctaPhrases: []
 };
 
 export function readKit(dir) {
@@ -57,7 +58,11 @@ export function sanitizeKit(input = {}) {
     tone: text(input.tone, 300),
     forbidden: Array.isArray(input.forbidden) ? input.forbidden.map(x => text(x, 60)).filter(Boolean).slice(0, 50) : [],
     logo: { onDark: safeFileName(input.logo?.onDark), onLight: safeFileName(input.logo?.onLight) },
-    notes: text(input.notes, 2000)
+    notes: text(input.notes, 2000),
+    contact: { phone: text(input.contact?.phone, 40), web: text(input.contact?.web, 120), whatsapp: text(input.contact?.whatsapp, 40) },
+    hashtags: Array.isArray(input.hashtags) ? input.hashtags.map(x => '#' + text(x, 40).replace(/^#+/, '').replace(/\s+/g, '')).filter(x => x.length > 1).slice(0, 20) : [],
+    references: Array.isArray(input.references) ? input.references.map(r => ({ handle: text(r?.handle, 60).replace(/^@/, ''), role: text(r?.role, 120) })).filter(r => r.handle).slice(0, 10) : [],
+    ctaPhrases: Array.isArray(input.ctaPhrases) ? input.ctaPhrases.map(x => text(x, 40)).filter(Boolean).slice(0, 12) : []
   };
 }
 
@@ -138,4 +143,21 @@ export function vaultReport(dir, kit, dbBrand) {
   if (!assets.photos.length) warnings.push('Marka fotoğrafı yok.');
   if (!Object.keys(kit.colors).length && !(dbBrand?.primary_color)) warnings.push('Marka renkleri tanımlı değil.');
   return { assets, warnings };
+}
+
+// Marka Kiti hazırlık denetimi: üretimin kalitesi bu materyallere bağlıdır.
+export function kitReadiness(kit, assets, dbBrand = {}) {
+  const photos = assets.photos || [];
+  const named = rx => photos.filter(a => rx.test(a.name.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).length;
+  const items = [
+    { key: 'logo', label: 'Logo (açık ve koyu zemin için)', ok: (assets.logo || []).length >= 2, hint: 'logo/ klasörüne iki PNG: koyu zeminde ve açık zeminde okunan sürüm.' },
+    { key: 'colors', label: 'Marka renkleri (ana, vurgu)', ok: !!(kit.colors.primary && kit.colors.accent), hint: 'Resmî renk kodlarını girin.' },
+    { key: 'fonts', label: 'Marka fontu (başlık ve gövde)', ok: !!((kit.fontHeading || dbBrand.font_family) && (assets.fonts || []).length), hint: 'Font dosyalarını fonts/ klasörüne koyun ve Windows’a kurun (ExtraBold/Black dahil).' },
+    { key: 'vehicles', label: 'Araç fotoğrafları (en az 5)', ok: named(/otobus|arac|filo|bus|euroline|relax/) >= 5, hint: 'Dosya adına "otobus" yazın: otobus-otogar-01.jpg gibi.' },
+    { key: 'routes', label: 'Rota/şehir fotoğrafları', ok: named(/bursa|izmir|istanbul|uludag|ankara|antalya/) >= 3, hint: 'Dosya adına şehri yazın: bursa-kis.jpg, uludag-drone.jpg.' },
+    { key: 'contact', label: 'İletişim (telefon, web)', ok: !!(kit.contact?.phone && kit.contact?.web), hint: 'Telefon ve web adresini girin.' },
+    { key: 'references', label: 'Referans hesaplar', ok: (kit.references || []).length >= 1, hint: 'Beğendiğiniz hesapları ekleyin.' },
+    { key: 'tone', label: 'Ton ve yasaklı sözcükler', ok: !!kit.tone, hint: 'Marka sesini birkaç sözcükle yazın.' }
+  ];
+  return { score: items.filter(i => i.ok).length, total: items.length, items };
 }

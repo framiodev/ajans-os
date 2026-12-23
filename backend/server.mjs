@@ -148,7 +148,7 @@ app.get('/api/brands/:id/vault', (req, res) => {
   const dir = brandVaultDir(brand);
   const kit = vault.readKit(dir);
   const { assets, warnings } = vault.vaultReport(dir, kit, brand);
-  res.json({ dir, kit, assets, warnings, folders: Object.keys(vault.FOLDERS) });
+  res.json({ dir, kit, assets, warnings, readiness: vault.kitReadiness(kit, assets, brand), folders: Object.keys(vault.FOLDERS) });
 });
 app.put('/api/brands/:id/kit', (req, res) => {
   const brand = brandRow(req.params.id);
@@ -540,8 +540,21 @@ function ensureCalendarBrand(calendar) {
       .run(KALE_BRAND.id, KALE_BRAND.name, KALE_BRAND.sector, KALE_BRAND.tone, KALE_BRAND.primary, KALE_BRAND.secondary, KALE_BRAND.accent, KALE_BRAND.font, KALE_BRAND.website);
     row = brandRow(KALE_BRAND.id);
   }
+  const dir = brandVaultDir(row);
+  if (!fs.existsSync(path.join(dir, 'brand.json'))) vault.writeKit(dir, KALE_KIT);
   return row;
 }
+const KALE_KIT = {
+  fontHeading: 'Montserrat', fontBody: 'Montserrat',
+  colors: { primary: '#C8102E', secondary: '#8E0B21', accent: '#FFFFFF' },
+  tone: 'Samimi, güvenilir, sıcak; kısa cümleler; soru ile biten etkileşim',
+  forbidden: ['ucuz', 'kelepir', 'en iyi', 'garanti'],
+  contact: { phone: '0850 811 59 59', web: 'kaleseyahat.com.tr', whatsapp: '' },
+  hashtags: ['#Kaleyiz', '#KaleSeyahat', '#guvenleheryere'],
+  references: [{ handle: 'varanturkiye', role: 'Yapı ve etkileşim kurgusu (reel, anket, güven içeriği)' }, { handle: 'uludagturizmcomtr', role: 'Net sefer duyurusu ve filo estetiği' }],
+  ctaPhrases: ['Bilet Al', 'Rotanı Seç', 'Yorumla', 'Bizi Tanıyın'],
+  notes: 'Renk kodları tahminidir: resmî kırmızıyı girin. Logo (açık/koyu) ve font dosyaları eklenmeli.'
+};
 const calJobs = new Map();
 const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
 const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
@@ -551,12 +564,14 @@ app.get('/api/calendars', (_req, res) => res.json(listCalendars()));
 app.get('/api/calendars/:id', (req, res) => {
   const cal = getCalendar(req.params.id);
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
-  const row = brandRow(cal.brandId);
+  const row = ensureCalendarBrand(cal);
   const scanned = row ? vault.scan(brandVaultDir(row)) : { photos: [], generated: [] };
   const photos = scanned.photos;
-  const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated });
+  const kit = row ? vault.readKit(brandVaultDir(row)) : {};
+  const readiness = row ? vault.kitReadiness(kit, scanned, row) : null;
+  const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit });
   const done = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
-  res.json({ ok: true, calendar: cal, brandReady: !!row, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
+  res.json({ ok: true, calendar: cal, brandReady: !!row, readiness, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
 });
 
 app.post('/api/calendars/:id/run', (req, res) => {
@@ -567,7 +582,7 @@ app.post('/api/calendars/:id/run', (req, res) => {
   const row = ensureCalendarBrand(cal);
   const scanned = vault.scan(brandVaultDir(row));
   const photos = scanned.photos;
-  const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
+  const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit: vault.readKit(brandVaultDir(row)), provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
   const have = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
   const todo = refresh ? jobs.filter(j => !have.has(j.base) || needsRefresh(j, readManifest(j.base))) : onlyMissing ? jobs.filter(j => !have.has(j.base)) : jobs;
   const jobId = crypto.randomBytes(4).toString('hex');

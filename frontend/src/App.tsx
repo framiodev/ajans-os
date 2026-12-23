@@ -155,8 +155,8 @@ export default function App() {
   }, []);
 
   type VaultAsset = { name: string; fullPath: string; size: number };
-  type VaultKit = { fontHeading: string; fontBody: string; colors: Record<string, string>; tone: string; forbidden: string[]; notes: string };
-  const [vault, setVault] = useState<{ dir: string; kit: VaultKit; assets: Record<string, VaultAsset[]>; warnings: string[] } | null>(null);
+  type VaultKit = { fontHeading: string; fontBody: string; colors: Record<string, string>; tone: string; forbidden: string[]; notes: string; contact?: { phone: string; web: string; whatsapp: string }; hashtags?: string[]; references?: { handle: string; role: string }[]; ctaPhrases?: string[] };
+  const [vault, setVault] = useState<{ dir: string; kit: VaultKit; assets: Record<string, VaultAsset[]>; warnings: string[]; readiness?: { score: number; total: number; items: { key: string; label: string; ok: boolean; hint: string }[] } } | null>(null);
   const [kitDraft, setKitDraft] = useState<VaultKit | null>(null);
   const [uploadFolder, setUploadFolder] = useState('photos');
 
@@ -959,10 +959,18 @@ export default function App() {
             {vault && kitDraft && (
               <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-5 space-y-4 text-xs">
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-sm font-bold">{activeBrand.name} — Marka Klasörü ve Kimlik</h3>
+                  <h3 className="text-sm font-bold">{activeBrand.name} — Marka Kiti</h3>
                   <button onClick={openVaultFolder} className="px-3 py-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-800 cursor-pointer">Klasörü Aç</button>
                 </div>
                 <div className="font-mono text-zinc-500 break-all">{vault.dir}</div>
+                {vault.readiness && (
+                  <div className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 space-y-1">
+                    <div className="font-semibold text-zinc-200">Kit hazırlığı: {vault.readiness.score}/{vault.readiness.total}</div>
+                    {vault.readiness.items.map(i => (
+                      <div key={i.key} className={i.ok ? 'text-emerald-400' : 'text-amber-400'}>{i.ok ? '✓' : '○'} {i.label}{i.ok ? '' : ` — ${i.hint}`}</div>
+                    ))}
+                  </div>
+                )}
                 {vault.warnings.length > 0 && (
                   <div className="space-y-1 text-amber-400">{vault.warnings.map((w, i) => <div key={i}>• {w}</div>)}</div>
                 )}
@@ -988,6 +996,16 @@ export default function App() {
                       <input value={kitDraft.tone} onChange={e => setKitDraft({ ...kitDraft, tone: e.target.value })} placeholder="Güvenilir, samimi, net" className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800" /></label>
                     <label className="block space-y-1"><span className="text-zinc-400">Yasaklı sözcükler (virgülle)</span>
                       <input value={kitDraft.forbidden.join(', ')} onChange={e => setKitDraft({ ...kitDraft, forbidden: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} placeholder="ucuz, kelepir" className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800" /></label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="space-y-1"><span className="text-zinc-400">Telefon</span>
+                        <input value={kitDraft.contact?.phone || ''} onChange={e => setKitDraft({ ...kitDraft, contact: { phone: e.target.value, web: kitDraft.contact?.web || '', whatsapp: kitDraft.contact?.whatsapp || '' } })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800" /></label>
+                      <label className="space-y-1"><span className="text-zinc-400">Web</span>
+                        <input value={kitDraft.contact?.web || ''} onChange={e => setKitDraft({ ...kitDraft, contact: { phone: kitDraft.contact?.phone || '', web: e.target.value, whatsapp: kitDraft.contact?.whatsapp || '' } })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800" /></label>
+                    </div>
+                    <label className="block space-y-1"><span className="text-zinc-400">Hashtag'ler (virgülle)</span>
+                      <input value={(kitDraft.hashtags || []).join(', ')} onChange={e => setKitDraft({ ...kitDraft, hashtags: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800" /></label>
+                    <label className="block space-y-1"><span className="text-zinc-400">Referans hesaplar (kullanıcı adı, virgülle)</span>
+                      <input value={(kitDraft.references || []).map(r => r.handle).join(', ')} onChange={e => setKitDraft({ ...kitDraft, references: e.target.value.split(',').map(x => x.trim().replace(/^@/, '')).filter(Boolean).map(h => ({ handle: h, role: (kitDraft.references || []).find(r => r.handle === h)?.role || '' })) })} className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800" /></label>
                     <button onClick={saveKit} className="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold cursor-pointer">Kimliği Kaydet</button>
                   </div>
                   <div className="space-y-3">

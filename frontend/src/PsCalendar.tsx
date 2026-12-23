@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
-type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[]; ai?: boolean; brief?: { prompt: string; aspect: string; fileName: string; sourceHint: string; checklist: string[]; saveAs: string; labelNote: string } | null };
-type Plan = { ok: boolean; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
+type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[]; caption?: string; ai?: boolean; brief?: { prompt: string; aspect: string; fileName: string; sourceHint: string; checklist: string[]; saveAs: string; labelNote: string } | null };
+type Readiness = { score: number; total: number; items: { key: string; label: string; ok: boolean; hint: string }[] };
+type Plan = { ok: boolean; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
 type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
 
 const CAL = 'kale-2027-01';
@@ -57,6 +58,13 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
         )}
       </div>
 
+      {plan.readiness && (
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+          <div className="mb-2 font-semibold text-zinc-200">Marka Kiti hazırlığı: {plan.readiness.score}/{plan.readiness.total} <span className="font-normal text-zinc-500">(Müşteri & Marka Merkezi &gt; Marka Kiti)</span></div>
+          {plan.readiness.items.map(i => <div key={i.key} className={i.ok ? 'text-emerald-400' : 'text-amber-400'}>{i.ok ? '✓' : '○'} {i.label}{i.ok ? '' : ` — ${i.hint}`}</div>)}
+        </div>
+      )}
+
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
         <div className="mb-2 font-semibold text-zinc-200">Taslak kalemler ({[...new Set(plan.jobs.filter(j => j.draft.length).map(j => j.id))].length})</div>
         <div className="mb-3 text-zinc-400">Bu kalemler bilgi beklerken de taslak olarak üretilir. Bilgiyi girip "Fotoğrafları / onayları uygula"ya basınca yenilenir (↻ = yenilenecek).</div>
@@ -76,6 +84,7 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">{jobs[0].recipe}</span>
               {jobs.map(j => <span key={j.format} className={`rounded px-1.5 py-0.5 ${j.done ? 'bg-emerald-900/50 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>{j.format}{j.done ? (j.stale ? ' ↻' : ' ✓') : ''}</span>)}
               {jobs[0].heroName && <span className="text-zinc-500">foto: {jobs[0].heroName}</span>}
+              {jobs[0].caption && <button onClick={() => { navigator.clipboard?.writeText(jobs[0].caption!); notify('Açıklama kopyalandı.'); }} className="text-zinc-400 hover:underline cursor-pointer">açıklama</button>}
               <button onClick={() => run([jobs[0].id])} className="ml-auto text-indigo-400 hover:underline cursor-pointer">üret</button>
             </div>
             {jobs.map(j => j.brief && (

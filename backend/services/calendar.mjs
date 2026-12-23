@@ -24,7 +24,7 @@ export function baseName(calendar, item, format) {
 // Çıktı: her (kalem × format) için bir iş. Görsel yalnızca marka klasöründeki fotoğraflardan seçilir.
 // Çıktı: her (kalem × format) için bir iş. Eksik bilgi (fiyat/izin) üretimi durdurmaz: iş "taslak" olarak üretilir
 // ve bilgi gelince yenilenir. Fotoğraf yoksa fotoğrafsız tasarım üretilir; sonradan fotoğraf gelirse düzen fotoğraflı tarife geçer.
-export function planJobs(calendar, { photos = [], generated = [], provided = {}, itemIds, formats } = {}) {
+export function planJobs(calendar, { photos = [], generated = [], kit = {}, provided = {}, itemIds, formats } = {}) {
   const jobs = [];
   for (const item of calendar.items) {
     if (itemIds?.length && !itemIds.includes(item.id)) continue;
@@ -43,7 +43,7 @@ export function planJobs(calendar, { photos = [], generated = [], provided = {},
       if (hero?.ai) warnings.push('YAPAY ZEKÂ görseli: paylaşırken yapay zekâ etiketi kullanın.');
       if ((item.photoQuery || item.scene) && !hero) warnings.push('Marka klasöründe uygun fotoğraf yok; fotoğrafsız düzen kullanıldı. Fotoğraf eklenince "Fotoğrafları uygula" ile yenilenir.');
       if (miss.length) warnings.push(`TASLAK — yayınlamadan önce onay gerekli: ${miss.join(', ')}.`);
-      jobs.push({ id: item.id, date: item.date, pillar: item.pillar, format, recipe, copy, heroImagePath: hero?.path || undefined, heroName: hero?.name, ai: !!hero?.ai, brief: item.scene ? buildSceneBrief({ item, format, recipe: item.recipe, brand: {} }) : null, draft: miss, base: baseName(calendar, item, format), warnings });
+      jobs.push({ caption: buildCaption(item, kit), id: item.id, date: item.date, pillar: item.pillar, format, recipe, copy, heroImagePath: hero?.path || undefined, heroName: hero?.name, ai: !!hero?.ai, brief: item.scene ? buildSceneBrief({ item, format, recipe: item.recipe, brand: {} }) : null, draft: miss, base: baseName(calendar, item, format), warnings });
     }
   }
   return { jobs, skipped: [] };
@@ -59,3 +59,13 @@ export function needsRefresh(job, manifest) {
 }
 
 export const outputPaths = (outDir, base) => ({ psdPath: path.join(outDir, `${base}.psd`), pngPath: path.join(outDir, `${base}.png`) });
+
+// Instagram açıklaması: kanca + fayda + CTA bloğu + marka kitindeki hashtag'ler.
+export function buildCaption(item, kit = {}) {
+  const c = item.copy || {};
+  const lines = [[c.title, c.title2].filter(Boolean).join(' '), c.desc && !/onaylanınca|izin onayından/.test(c.desc) ? c.desc : ''].filter(Boolean);
+  const cta = [];
+  if (kit.contact?.web) cta.push(`🎫 ${kit.contact.web}`);
+  if (kit.contact?.phone) cta.push(`📞 ${kit.contact.phone}`);
+  return [lines.join('\n\n'), cta.join('\n'), (kit.hashtags || []).join(' ')].filter(Boolean).join('\n\n');
+}
