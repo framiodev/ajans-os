@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getCalendar, planJobs, listCalendars } from '../services/calendar.mjs';
+import { getCalendar, planJobs, listCalendars, needsRefresh } from '../services/calendar.mjs';
 import { buildOps, SEED_RECIPES } from '../services/ps/recipes.mjs';
 import { OPS } from '../services/ps/bridge.mjs';
 
@@ -24,13 +24,23 @@ test('aynı tarif ardışık iki gün üst üste kullanılmaz', () => {
   for (let i = 1; i < cal.items.length; i++) assert.notEqual(cal.items[i].recipe + cal.items[i].pillar, cal.items[i - 1].recipe + cal.items[i - 1].pillar);
 });
 
-test('needs olan kalemler bilgi gelmeden atlanır, gelince üretilir', () => {
+test('needs olan kalemler atlanmaz, taslak olarak planlanır; bilgi gelince taslak kalkar', () => {
   const a = planJobs(cal, {});
-  assert.ok(a.skipped.some(s => s.id === 'k12') && a.skipped.some(s => s.id === 'k16'));
-  assert.ok(!a.jobs.some(j => j.id === 'k12'));
+  assert.equal(a.skipped.length, 0);
+  assert.deepEqual(a.jobs.find(j => j.id === 'k12').draft, ['price', 'kampanya']);
   const b = planJobs(cal, { provided: { price: '999 TL', kampanya: true, izin: true } });
-  assert.equal(b.skipped.length, 0);
   assert.equal(b.jobs.find(j => j.id === 'k12').copy.price, '999 TL');
+  assert.deepEqual(b.jobs.find(j => j.id === 'k12').draft, []);
+});
+
+test('yenileme: fotoğraf veya onay gelince stale, değişmediyse değil', () => {
+  const j = planJobs(cal, { itemIds: ['k06'] }).jobs[0];
+  const m = { recipe: j.recipe, heroPath: '', draft: j.draft };
+  assert.equal(needsRefresh(j, m), false);
+  const j2 = planJobs(cal, { itemIds: ['k06'], photos: [{ name: 'bursa.jpg', fullPath: '/v/bursa.jpg' }] }).jobs[0];
+  assert.equal(j2.recipe, 'foto-hero');
+  assert.equal(needsRefresh(j2, m), true);
+  assert.equal(needsRefresh(j, null), true);
 });
 
 test('foto eşleşmesi marka klasöründen yapılır, yoksa uyarı verilir', () => {

@@ -20,7 +20,7 @@ import { parseRevision, pickLayer } from './services/ps/revise.mjs';
 import { selfTestOps, SELFTEST_NOTES } from './services/ps/selftest.mjs';
 import * as vault from './services/brandVault.mjs';
 import { safeFormat, safeSegment } from './security.mjs';
-import { listCalendars, getCalendar, planJobs } from './services/calendar.mjs';
+import { listCalendars, getCalendar, planJobs, needsRefresh } from './services/calendar.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -533,6 +533,8 @@ function ensureCalendarBrand(calendar) {
   return row;
 }
 const calJobs = new Map();
+const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
+const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
 
 app.get('/api/calendars', (_req, res) => res.json(listCalendars()));
 
@@ -543,19 +545,19 @@ app.get('/api/calendars/:id', (req, res) => {
   const photos = row ? vault.scan(brandVaultDir(row)).photos : [];
   const { jobs, skipped } = planJobs(cal, { photos });
   const done = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
-  res.json({ ok: true, calendar: cal, brandReady: !!row, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base) })) });
+  res.json({ ok: true, calendar: cal, brandReady: !!row, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
 });
 
 app.post('/api/calendars/:id/run', (req, res) => {
   const cal = getCalendar(req.params.id);
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
   if (![...calJobs.values()].every(j => j.state !== 'running')) return res.status(409).json({ ok: false, error: 'Calisan bir takvim uretimi var' });
-  const { itemIds, formats, provided, onlyMissing } = req.body || {};
+  const { itemIds, formats, provided, onlyMissing, refresh } = req.body || {};
   const row = ensureCalendarBrand(cal);
   const photos = vault.scan(brandVaultDir(row)).photos;
   const { jobs, skipped } = planJobs(cal, { photos, provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });
   const have = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
-  const todo = onlyMissing ? jobs.filter(j => !have.has(j.base)) : jobs;
+  const todo = refresh ? jobs.filter(j => !have.has(j.base) || needsRefresh(j, readManifest(j.base))) : onlyMissing ? jobs.filter(j => !have.has(j.base)) : jobs;
   const jobId = crypto.randomBytes(4).toString('hex');
   const job = { id: jobId, state: 'running', total: todo.length, done: 0, results: [], skipped };
   calJobs.set(jobId, job);
@@ -564,7 +566,8 @@ app.post('/api/calendars/:id/run', (req, res) => {
     for (const j of todo) {
       try {
         const r = await generateOne({ brand_id: cal.brandId, copy: j.copy, format: j.format, recipe: j.recipe, heroImagePath: j.heroImagePath, base: j.base });
-        job.results.push({ id: j.id, format: j.format, ok: true, psdPath: r.psdPath, pngPath: r.pngPath, lintOk: r.lint.ok, failed: r.lint.criticalFailed || [], warnings: [...j.warnings, ...r.warnings] });
+        fs.writeFileSync(manifestPath(j.base), JSON.stringify({ recipe: j.recipe, heroPath: j.heroImagePath || '', draft: j.draft, at: new Date().toISOString() }));
+        job.results.push({ id: j.id, format: j.format, ok: true, draft: j.draft, psdPath: r.psdPath, pngPath: r.pngPath, lintOk: r.lint.ok, failed: r.lint.criticalFailed || [], warnings: [...j.warnings, ...r.warnings] });
       } catch (err) {
         job.results.push({ id: j.id, format: j.format, ok: false, error: err.message });
         if (/baglan|connect|timeout|plugin/i.test(err.message)) { job.state = 'error'; job.error = err.message; break; }

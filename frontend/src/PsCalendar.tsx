@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean };
+type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[] };
 type Plan = { ok: boolean; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
 type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
 
@@ -19,10 +19,10 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
   };
   useEffect(() => { load(); return () => window.clearInterval(timer.current); }, []);
 
-  const run = async (itemIds?: string[], onlyMissing = false) => {
+  const run = async (itemIds?: string[], onlyMissing = false, refresh = false) => {
     if (!psConnected) { notify('Önce Photoshop eklentisini bağlayın.'); return; }
     const provided = { price: price.trim() || undefined, kampanya: campaign || undefined, izin: permit || undefined };
-    const r = await (await fetch(`/api/calendars/${CAL}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemIds, onlyMissing, provided }) })).json();
+    const r = await (await fetch(`/api/calendars/${CAL}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemIds, onlyMissing, refresh, provided }) })).json();
     if (!r.ok) { notify(r.error || 'Başlatılamadı.'); return; }
     notify(`${r.total} tasarım üretiliyor.`);
     window.clearInterval(timer.current);
@@ -45,6 +45,7 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
         <div className="mt-1 text-zinc-400">{plan.calendar.rhythm}. Üretilen tasarımlar katmanlı PSD + PNG olarak çıktı klasörüne yazılır.</div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button onClick={() => run()} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white hover:bg-indigo-500 cursor-pointer">Tüm ayı üret</button>
+          <button onClick={() => run(undefined, false, true)} className="rounded-lg bg-emerald-700 px-3 py-2 text-white hover:bg-emerald-600 cursor-pointer">Fotoğrafları / onayları uygula</button>
           <button onClick={() => run(undefined, true)} className="rounded-lg bg-zinc-800 px-3 py-2 text-zinc-200 hover:bg-zinc-700 cursor-pointer">Yalnızca eksikleri üret</button>
           <span className="text-zinc-400">{done}/{total} hazır · Marka klasöründe {plan.photoCount} fotoğraf{plan.brandReady ? '' : ' · Kale markası ilk üretimde oluşturulur'}</span>
         </div>
@@ -57,10 +58,8 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
       </div>
 
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
-        <div className="mb-2 font-semibold text-zinc-200">Onay bekleyen kalemler</div>
-        {plan.skipped.length === 0 ? <div className="text-zinc-400">Bekleyen kalem yok.</div> : (
-          <ul className="mb-3 list-disc pl-5 text-zinc-400">{plan.skipped.map(s => <li key={s.id}>{s.date} · {s.id} — {s.reason}</li>)}</ul>
-        )}
+        <div className="mb-2 font-semibold text-zinc-200">Taslak kalemler ({[...new Set(plan.jobs.filter(j => j.draft.length).map(j => j.id))].length})</div>
+        <div className="mb-3 text-zinc-400">Bu kalemler bilgi beklerken de taslak olarak üretilir. Bilgiyi girip "Fotoğrafları / onayları uygula"ya basınca yenilenir (↻ = yenilenecek).</div>
         <div className="flex flex-wrap items-center gap-3">
           <input value={price} onChange={e => setPrice(e.target.value)} placeholder="Kampanya fiyatı (örn. 499 TL)" className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
           <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={campaign} onChange={e => setCampaign(e.target.checked)} /> Kampanya onaylı</label>
@@ -75,7 +74,7 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
             <div className="mt-1 text-zinc-300">{jobs[0].copy.title}</div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">{jobs[0].recipe}</span>
-              {jobs.map(j => <span key={j.format} className={`rounded px-1.5 py-0.5 ${j.done ? 'bg-emerald-900/50 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>{j.format}{j.done ? ' ✓' : ''}</span>)}
+              {jobs.map(j => <span key={j.format} className={`rounded px-1.5 py-0.5 ${j.done ? 'bg-emerald-900/50 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>{j.format}{j.done ? (j.stale ? ' ↻' : ' ✓') : ''}</span>)}
               {jobs[0].heroName && <span className="text-zinc-500">foto: {jobs[0].heroName}</span>}
               <button onClick={() => run([jobs[0].id])} className="ml-auto text-indigo-400 hover:underline cursor-pointer">üret</button>
             </div>
