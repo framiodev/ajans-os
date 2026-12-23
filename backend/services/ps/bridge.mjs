@@ -46,6 +46,27 @@ export const OPS = {
   'layer.setText': a => name(a.name) && str(a.contents, 600),
   'layer.setTextSize': a => name(a.name) && num(a.size, 4, 800),
   'layer.rename': a => name(a.from) && name(a.to),
+  'layer.blend': a => name(a.name)
+    && opt(a.mode, v => ['normal', 'multiply', 'screen', 'overlay', 'softLight', 'hardLight', 'colorDodge', 'colorBurn', 'luminosity', 'color', 'darken', 'lighten'].includes(v))
+    && opt(a.opacity, v => num(v, 0, 100))
+    && opt(a.fillOpacity, v => num(v, 0, 100)),
+  'layer.style': a => name(a.name)
+    && opt(a.stroke, v => v && COLOR.test(v.color || '') && num(v.size, 0.5, 64) && opt(v.opacity, o => num(o, 0, 100)))
+    && opt(a.outerGlow, v => v && COLOR.test(v.color || '') && num(v.size, 1, 250) && opt(v.opacity, o => num(o, 0, 100)))
+    && opt(a.colorOverlay, v => v && COLOR.test(v.color || '') && opt(v.opacity, o => num(o, 0, 100))),
+  'layer.adjust': a => name(a.name)
+    && ['brightnessContrast', 'hueSaturation', 'colorBalance'].includes(a.kind)
+    && opt(a.brightness, v => num(v, -150, 150)) && opt(a.contrast, v => num(v, -50, 100))
+    && opt(a.hue, v => num(v, -180, 180)) && opt(a.saturation, v => num(v, -100, 100)) && opt(a.lightness, v => num(v, -100, 100))
+    && opt(a.red, v => num(v, -100, 100)) && opt(a.green, v => num(v, -100, 100)) && opt(a.blue, v => num(v, -100, 100)),
+  'layer.filter': a => name(a.name)
+    && ['gaussianBlur', 'addNoise'].includes(a.kind)
+    && opt(a.radius, v => num(v, 0.1, 250)) && opt(a.amount, v => num(v, 0.1, 100)),
+  'layer.clip': a => name(a.name),
+  'layer.transform': a => name(a.name)
+    && opt(a.angle, v => num(v, -360, 360))
+    && opt(a.scaleX, v => num(v, 1, 1000)) && opt(a.scaleY, v => num(v, 1, 1000))
+    && opt(a.dx, v => num(v, -8000, 8000)) && opt(a.dy, v => num(v, -8000, 8000)),
   'group.create': a => name(a.name) && Array.isArray(a.layers) && a.layers.length <= 50 && a.layers.every(name) && opt(a.skipMissing, v => typeof v === 'boolean')
 };
 
