@@ -409,6 +409,129 @@ const handlers = {
     return { name: a.to };
   },
 
+  async 'layer.blend'(a) {
+    const l = findLayer(a.name);
+    await modal('AjansOS: karışım', async () => {
+      const to = { _obj: 'layer' };
+      if (a.mode) to.mode = { _enum: 'blendMode', _value: a.mode };
+      if (a.opacity !== undefined) to.opacity = { _unit: 'percentUnit', _value: a.opacity };
+      if (a.fillOpacity !== undefined) to.fillOpacity = { _unit: 'percentUnit', _value: a.fillOpacity };
+      await action.batchPlay([
+        { _obj: 'select', _target: [{ _ref: 'layer', _id: l.id }], makeVisible: false, _options: { dialogOptions: 'dontDisplay' } },
+        { _obj: 'set', _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }], to, _options: { dialogOptions: 'dontDisplay' } }
+      ], {});
+    });
+    return { name: a.name, mode: a.mode || null, opacity: a.opacity ?? null };
+  },
+
+  async 'layer.style'(a) {
+    const l = findLayer(a.name);
+    const fx = { _obj: 'layerEffects', scale: { _unit: 'percentUnit', _value: 100 } };
+    if (a.stroke) {
+      const c = rgb(a.stroke.color);
+      fx.frameFX = {
+        _obj: 'frameFX', enabled: true, present: true, showInDialog: true,
+        style: { _enum: 'frameStyle', _value: 'insetFrame' },
+        paintType: { _enum: 'frameFill', _value: 'solidColor' },
+        mode: { _enum: 'blendMode', _value: 'normal' },
+        opacity: { _unit: 'percentUnit', _value: a.stroke.opacity ?? 100 },
+        size: px(a.stroke.size),
+        color: { _obj: 'RGBColor', red: c.red, grain: c.green, blue: c.blue }
+      };
+    }
+    if (a.outerGlow) {
+      const c = rgb(a.outerGlow.color);
+      fx.outerGlow = {
+        _obj: 'outerGlow', enabled: true, present: true, showInDialog: true,
+        mode: { _enum: 'blendMode', _value: 'screen' },
+        color: { _obj: 'RGBColor', red: c.red, grain: c.green, blue: c.blue },
+        opacity: { _unit: 'percentUnit', _value: a.outerGlow.opacity ?? 55 },
+        blur: px(a.outerGlow.size), chokeMatte: px(0),
+        glowTechnique: { _enum: 'matteTechnique', _value: 'softMatte' }
+      };
+    }
+    if (a.colorOverlay) {
+      const c = rgb(a.colorOverlay.color);
+      fx.solidFill = {
+        _obj: 'solidFill', enabled: true, present: true, showInDialog: true,
+        mode: { _enum: 'blendMode', _value: 'normal' },
+        opacity: { _unit: 'percentUnit', _value: a.colorOverlay.opacity ?? 100 },
+        color: { _obj: 'RGBColor', red: c.red, grain: c.green, blue: c.blue }
+      };
+    }
+    await modal('AjansOS: katman stili', async () => {
+      await action.batchPlay([
+        { _obj: 'select', _target: [{ _ref: 'layer', _id: l.id }], makeVisible: false, _options: { dialogOptions: 'dontDisplay' } },
+        { _obj: 'set', _target: [{ _ref: 'property', _property: 'layerEffects' }, { _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }], to: fx, _options: { dialogOptions: 'dontDisplay' } }
+      ], {});
+    });
+    return { name: a.name };
+  },
+
+  async 'layer.adjust'(a) {
+    let typeObj;
+    if (a.kind === 'brightnessContrast') {
+      typeObj = { _obj: 'brightnessEvent', brightness: a.brightness ?? 0, center: a.contrast ?? 0, useLegacy: false };
+    } else if (a.kind === 'hueSaturation') {
+      typeObj = {
+        _obj: 'hueSaturation', presetKind: { _enum: 'presetKindType', _value: 'presetKindCustom' }, colorize: false,
+        adjustment: [{ _obj: 'hueSatAdjustmentV2', hue: a.hue ?? 0, saturation: a.saturation ?? 0, lightness: a.lightness ?? 0 }]
+      };
+    } else {
+      typeObj = {
+        _obj: 'colorBalance',
+        shadowLevels: [0, 0, 0],
+        midtoneLevels: [a.red ?? 0, a.green ?? 0, a.blue ?? 0],
+        highlightLevels: [0, 0, 0],
+        preserveLuminosity: true
+      };
+    }
+    await modal('AjansOS: renk tonlama', async () => {
+      await action.batchPlay([{
+        _obj: 'make',
+        _target: [{ _ref: 'adjustmentLayer' }],
+        using: { _obj: 'adjustmentLayer', name: a.name, type: typeObj },
+        _options: { dialogOptions: 'dontDisplay' }
+      }], {});
+    });
+    return { name: a.name, kind: a.kind };
+  },
+
+  async 'layer.filter'(a) {
+    const l = findLayer(a.name);
+    const filterDesc = a.kind === 'gaussianBlur'
+      ? { _obj: 'gaussianBlur', radius: px(a.radius ?? 12), _options: { dialogOptions: 'dontDisplay' } }
+      : { _obj: 'addNoise', distort: { _enum: 'distort', _value: 'gaussianDistribution' }, noise: { _unit: 'percentUnit', _value: a.amount ?? 3 }, monochromatic: true, _options: { dialogOptions: 'dontDisplay' } };
+    await modal('AjansOS: filtre', async () => {
+      await action.batchPlay([
+        { _obj: 'select', _target: [{ _ref: 'layer', _id: l.id }], makeVisible: false, _options: { dialogOptions: 'dontDisplay' } },
+        filterDesc
+      ], {});
+    });
+    return { name: a.name, kind: a.kind };
+  },
+
+  async 'layer.clip'(a) {
+    const l = findLayer(a.name);
+    await modal('AjansOS: kırpma maskesi', async () => {
+      await action.batchPlay([
+        { _obj: 'select', _target: [{ _ref: 'layer', _id: l.id }], makeVisible: false, _options: { dialogOptions: 'dontDisplay' } },
+        { _obj: 'groupEvent', _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }], _options: { dialogOptions: 'dontDisplay' } }
+      ], {});
+    });
+    return { name: a.name, clipped: true };
+  },
+
+  async 'layer.transform'(a) {
+    const l = findLayer(a.name);
+    await modal('AjansOS: dönüştür', async () => {
+      if (a.scaleX !== undefined || a.scaleY !== undefined) await l.scale(a.scaleX ?? 100, a.scaleY ?? (a.scaleX ?? 100));
+      if (a.angle !== undefined) await l.rotate(a.angle);
+      if (a.dx !== undefined || a.dy !== undefined) await l.translate(a.dx ?? 0, a.dy ?? 0);
+    });
+    return { name: a.name, bounds: boundsOf(findLayer(a.name)) };
+  },
+
   async 'group.create'(a) {
     const d = activeDoc();
     const layers = [];

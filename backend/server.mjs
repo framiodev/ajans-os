@@ -27,6 +27,8 @@ import { createCalendarStore } from './services/calendarStore.mjs';
 import { buildEditPrompt, generateWithGemini, saveGenerated, canGenerateImages, ANGLE_OPTIONS, LIGHT_OPTIONS } from './services/sceneEdit.mjs';
 import { planFromText, applyEdits } from './services/calendarPlanner.mjs';
 import { aiStatus, researchCalendar, tagPhoto, directScene } from './services/aiPlanner.mjs';
+import { researchBrand } from './services/brandResearch.mjs';
+import { analyzeReference, compareWithReference } from './services/referenceAnalyzer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -37,7 +39,7 @@ const app = express();
 const PORT = process.env.PORT || 4010;
 
 app.use(localOnly);
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
@@ -426,6 +428,87 @@ app.post('/api/qa/evaluate', async (req, res) => {
   }
 });
 
+// ---- Faz 1: Marka Araştırmacı & Referans Stil Analizi ----
+app.post('/api/brands/research', async (req, res) => {
+  try {
+    const { name, sector, website, referenceAccounts } = req.body || {};
+    let installedFonts = [];
+    if (bridge.status().connected) {
+      try {
+        const f = await bridge.request('fonts.list', {});
+        installedFonts = Array.isArray(f?.fonts) ? f.fonts : [];
+      } catch {}
+    }
+    const result = await researchBrand({ name, sector, website, referenceAccounts, installedFonts });
+    res.json({ ok: true, research: result });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/brands/:id/references', (req, res) => {
+  const rows = db.prepare('SELECT * FROM brand_references WHERE brand_id = ? ORDER BY created_at DESC').all(req.params.id);
+  res.json(rows.map(r => ({
+    ...r,
+    analysis: (() => { try { return JSON.parse(r.analysis_json); } catch { return null; } })()
+  })));
+});
+
+app.post('/api/brands/:id/references/analyze', async (req, res) => {
+  try {
+    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(req.params.id);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Marka bulunamadı' });
+    const { imageBase64, mimeType, imagePath, accountHandle, notes } = req.body || {};
+    let savedPath = '';
+    if (imageBase64) {
+      const refDir = path.join(DATA_DIR, 'brands', safeSegment(brand.id), 'references');
+      fs.mkdirSync(refDir, { recursive: true });
+      const ext = mimeType === 'image/jpeg' ? '.jpg' : mimeType === 'image/webp' ? '.webp' : '.png';
+      const fname = `ref-${Date.now()}${ext}`;
+      savedPath = path.join(refDir, fname);
+      fs.writeFileSync(savedPath, Buffer.from(imageBase64, 'base64'));
+    } else if (imagePath) {
+      const safe = validatedPath(imagePath, allowedImageRoots(), IMAGE_EXTS);
+      if (!safe) return res.status(400).json({ ok: false, error: 'Geçersiz referans görsel yolu' });
+      savedPath = safe;
+    }
+    const analysis = await analyzeReference({ imagePath: savedPath || undefined, imageBase64, mimeType, brand, notes, accountHandle });
+    const id = `ref-${crypto.randomBytes(6).toString('hex')}`;
+    db.prepare(`
+      INSERT INTO brand_references (id, brand_id, account_handle, style_name, base_recipe_id, analysis_json, image_path, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, brand.id, String(accountHandle || '').slice(0, 80), analysis.styleName, analysis.baseRecipeId, JSON.stringify(analysis), savedPath, String(notes || '').slice(0, 300));
+    res.json({ ok: true, id, image_path: savedPath, analysis });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/brands/:id/references/:refId', (req, res) => {
+  db.prepare('DELETE FROM brand_references WHERE id = ? AND brand_id = ?').run(req.params.refId, req.params.id);
+  res.json({ ok: true });
+});
+
+app.post('/api/qa/compare', async (req, res) => {
+  try {
+    const { brand_id, outputPngPath, referenceId, referenceBase64 } = req.body || {};
+    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
+    if (!brand) return res.status(404).json({ ok: false, error: 'Marka bulunamadı' });
+    const safeOut = validatedPath(outputPngPath, [OUTPUT_DIR], new Set(['.png']));
+    if (!safeOut) return res.status(400).json({ ok: false, error: 'Geçersiz çıktı PNG yolu' });
+    let refPath = '';
+    if (referenceId) {
+      const refRow = db.prepare('SELECT image_path FROM brand_references WHERE id = ?').get(referenceId);
+      if (refRow?.image_path) refPath = validatedPath(refRow.image_path, allowedImageRoots(), IMAGE_EXTS) || '';
+    }
+    if (!refPath && !referenceBase64) return res.status(400).json({ ok: false, error: 'Referans görseli bulunamadı' });
+    const cmp = await compareWithReference({ outputPngPath: safeOut, referencePngPath: refPath || undefined, referenceBase64, brand });
+    res.json({ ok: true, ...cmp });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 
 // ---- Photoshop UXP köprüsü ----
 function getBridgeToken() {
@@ -508,7 +591,7 @@ app.post('/api/ps/selftest', async (_req, res) => {
   }
 });
 
-async function generateOne({ brand_id, copy, format, recipe, heroImagePath, base }) {
+async function generateOne({ brand_id, copy, format, recipe, heroImagePath, base, proEffects, autoQa }) {
   const brandRaw = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
   if (!brandRaw) { const e = new Error('Marka bulunamadi'); e.status = 404; throw e; }
   const brand = brandWithKit(brandRaw);
@@ -522,16 +605,20 @@ async function generateOne({ brand_id, copy, format, recipe, heroImagePath, base
   const name = safeSegment(base, '') || `${safeSegment(brand.id, 'brand')}_${fmt}_${Date.now()}`;
   const psdPath = path.join(OUTPUT_DIR, `${name}.psd`);
   const pngPath = path.join(OUTPUT_DIR, `${name}.png`);
-  const ops = buildOps({ brand, copy: copy || {}, format: fmt, recipeId: typeof recipe === 'string' ? recipe : undefined, psdPath, pngPath, heroImagePath: hero });
+  const ops = buildOps({ brand, copy: copy || {}, format: fmt, recipeId: typeof recipe === 'string' ? recipe : undefined, psdPath, pngPath, heroImagePath: hero, proEffects });
   const results = await bridge.runOps(ops, { timeoutMs: 60000 });
   const { snapshot, lint } = await snapshotAndLint(fmt);
-  return { ok: true, psdPath, pngPath, recipe: ops.recipe, scale: ops.scale, notes: ops.notes || [], warnings: results.warnings || [], lint, layers: snapshot.layers };
+  let qa = null;
+  if (autoQa !== false) {
+    try { qa = await evaluateDesign({ pngPath: fs.existsSync(pngPath) ? pngPath : null, brand, copy: copy || {} }); } catch {}
+  }
+  return { ok: true, psdPath, pngPath, recipe: ops.recipe, scale: ops.scale, notes: ops.notes || [], warnings: results.warnings || [], lint, qa, layers: snapshot.layers };
 }
 
 app.post('/api/ps/generate', async (req, res) => {
   try {
-    const { brand_id, copy, format, recipe, heroImagePath } = req.body || {};
-    res.json(await generateOne({ brand_id, copy, format, recipe, heroImagePath }));
+    const { brand_id, copy, format, recipe, heroImagePath, proEffects, autoQa } = req.body || {};
+    res.json(await generateOne({ brand_id, copy, format, recipe, heroImagePath, proEffects, autoQa }));
   } catch (err) {
     res.status(err.status || 502).json({ ok: false, error: err.message, step: err.step ?? null });
   }

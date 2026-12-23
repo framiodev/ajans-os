@@ -76,6 +76,18 @@ db.exec(`
     summary TEXT DEFAULT '',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   );
+
+  CREATE TABLE IF NOT EXISTS brand_references (
+    id TEXT PRIMARY KEY,
+    brand_id TEXT NOT NULL,
+    account_handle TEXT DEFAULT '',
+    style_name TEXT NOT NULL,
+    base_recipe_id TEXT DEFAULT 'editorial-dark',
+    analysis_json TEXT NOT NULL,
+    image_path TEXT DEFAULT '',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
 `);
 
 // Safe schema migration for existing databases

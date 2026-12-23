@@ -1,4 +1,6 @@
 import PsCalendar from './PsCalendar';
+import BrandResearchPanel from './components/BrandResearchPanel';
+import ReferenceStudioPanel, { ReferenceItem } from './components/ReferenceStudioPanel';
 import { useEffect, useState } from 'react';
 import {
   Layers,
@@ -9,7 +11,9 @@ import {
   Download,
   Plus,
   CheckCircle2,
-  Building2
+  Building2,
+  Sparkles,
+  Eye
 } from 'lucide-react';
 
 interface Brand {
@@ -50,7 +54,7 @@ interface StrategyItem {
   goal: string;
 }
 
-type ViewId = 'studio' | 'campaign' | 'calendar' | 'pscal' | 'brands' | 'memory' | 'integrations';
+type ViewId = 'studio' | 'research' | 'references' | 'campaign' | 'calendar' | 'pscal' | 'brands' | 'memory' | 'integrations';
 type FormatId = 'post' | 'story' | 'linkedin';
 interface LayerNode { name: string; kind: string; opacity?: number; visible?: boolean; children?: LayerNode[] }
 interface RecipeInfo { id: string; name: string; description: string }
@@ -58,6 +62,11 @@ interface RecipeInfo { id: string; name: string; description: string }
 
 export default function App() {
   const [view, setView] = useState<ViewId>('studio');
+  const [proEffects, setProEffects] = useState<{ colorGrade: string; vignette: boolean; glowAccent: boolean }>({
+    colorGrade: 'cinematic',
+    vignette: true,
+    glowAccent: false
+  });
   const [brands, setBrands] = useState<Brand[]>([]);
   const [activeBrandId, setActiveBrandId] = useState<string>('');
   const [settings, setSettings] = useState<Record<string, string>>({});
@@ -340,7 +349,7 @@ export default function App() {
         const res = await fetch('/api/ps/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ brand_id: activeBrand.id, copy, format, recipe: recipeId || undefined, heroImagePath: selectedHeroPath || undefined })
+          body: JSON.stringify({ brand_id: activeBrand.id, copy, format, recipe: recipeId || undefined, heroImagePath: selectedHeroPath || undefined, proEffects, autoQa: true })
         });
         const data = await res.json();
         if (data.ok) {
@@ -350,9 +359,15 @@ export default function App() {
           setLayerTree(data.layers || null);
           setGenInfo({ recipe: data.recipe?.name, notes: data.notes || [], warnings: data.warnings || [] });
           setQaChecks(data.lint.checks);
-          setQaScore(null);
-          setQaBars(null);
-          setQaCritique(data.lint.ok ? 'PSD hijyen denetimi geçti. Görsel kalite için QA Denetle.' : `PSD hijyen denetimi başarısız: ${data.lint.criticalFailed.join(', ')}`);
+          if (data.qa && data.qa.total !== null) {
+            setQaScore(data.qa.total);
+            setQaBars(data.qa.breakdown || null);
+            setQaCritique(data.qa.critique || 'Görsel QA tamamlandı.');
+          } else {
+            setQaScore(null);
+            setQaBars(null);
+            setQaCritique(data.lint.ok ? 'PSD hijyen denetimi geçti. Görsel kalite için Gemini anahtarı ile QA Denetle.' : `PSD hijyen denetimi başarısız: ${data.lint.criticalFailed.join(', ')}`);
+          }
           loadOutputs();
           notify(data.lint.ok ? 'PSD üretildi ve hijyen denetiminden geçti.' : 'PSD üretildi ama hijyen denetimi başarısız.');
         } else {
@@ -557,6 +572,8 @@ export default function App() {
               { id: 'studio', label: 'Tasarım Stüdyosu (MCP)', icon: Layers },
               { id: 'campaign', label: 'Brief & Otomatik Üretim', icon: Zap },
               { id: 'calendar', label: '30 Günlük Strateji', icon: Calendar },
+              { id: 'research', label: 'Marka Araştır (AI)', icon: Sparkles },
+              { id: 'references', label: 'Referans & Stil', icon: Eye },
               { id: 'pscal', label: 'Ps Takvimi', icon: Calendar },
               { id: 'brands', label: 'Müşteri & Marka Merkezi', icon: Building2 }
             ].map(item => {
@@ -566,7 +583,7 @@ export default function App() {
                   key={item.id}
                   onClick={() => setView(item.id as ViewId)}
                   className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition cursor-pointer ${
-                    view === item.id ? 'bg-zinc-800 text-white font-semibold' : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'
+                    view === item.id ? 'bg-indigo-600/20 text-indigo-200 border border-indigo-500/30 font-semibold' : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -586,7 +603,7 @@ export default function App() {
                   key={item.id}
                   onClick={() => setView(item.id as ViewId)}
                   className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg transition cursor-pointer ${
-                    view === item.id ? 'bg-zinc-800 text-white font-semibold' : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'
+                    view === item.id ? 'bg-indigo-600/20 text-indigo-200 border border-indigo-500/30 font-semibold' : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-100'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -623,7 +640,9 @@ export default function App() {
         <header className="h-13 shrink-0 px-5 border-b border-zinc-800 bg-zinc-900/50 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <h1 className="text-sm font-bold truncate">
-              {view === 'studio' && 'Tasarım Stüdyosu — Photoshop MCP & Vision QA'}
+              {view === 'studio' && 'Tasarım Stüdyosu — Photoshop Pro & Vision QA'}
+              {view === 'research' && 'Ajans Marka & Sektör Araştırmacısı'}
+              {view === 'references' && 'Referans & Görsel Dil Stüdyosu'}
               {view === 'campaign' && 'Brief & Otomatik Üretim Motoru'}
               {view === 'calendar' && '30 Günlük İçerik Stratejisi & Takvim'}
               {view === 'brands' && 'Müşteri & Marka Merkezi'}
@@ -1089,6 +1108,46 @@ export default function App() {
                 ))}
               </div>
             </div>
+          </div>
+        )}
+
+        {view === 'research' && (
+          <div className="flex-1 p-6 overflow-y-auto">
+            <BrandResearchPanel
+              onBrandCreated={async (id) => {
+                await fetch('/api/brands').then(r => r.json()).then(setBrands);
+                setActiveBrandId(id);
+                setView('studio');
+                notify('Araştırmadan yeni marka oluşturuldu ve seçildi!');
+              }}
+              onSelectConcept={(c) => {
+                setRecipeId(c.recipeId);
+                setActiveCopy({ eyebrow: 'YENİ KONSEPT', title: c.title, desc: c.hook, cta: 'İncele →' });
+                setView('studio');
+                notify(`Konsept stüdyoya yüklendi: ${c.title}`);
+              }}
+            />
+          </div>
+        )}
+
+        {view === 'references' && (
+          <div className="flex-1 p-6 overflow-y-auto">
+            <ReferenceStudioPanel
+              brandId={activeBrand?.id || ''}
+              brandName={activeBrand?.name || ''}
+              onApplyToStudio={(ref: ReferenceItem) => {
+                setRecipeId(ref.base_recipe_id || 'editorial-dark');
+                if (ref.analysis?.effects) {
+                  setProEffects({
+                    colorGrade: ref.analysis.effects.colorGrade || 'cinematic',
+                    vignette: !!ref.analysis.effects.vignette,
+                    glowAccent: !!ref.analysis.effects.dropShadow
+                  });
+                }
+                setView('studio');
+                notify(`Referans stili uygulandı: ${ref.style_name}`);
+              }}
+            />
           </div>
         )}
 

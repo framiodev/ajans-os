@@ -515,9 +515,37 @@ function compileOnce(recipe, { brand, copy = {}, format = 'post', psdPath, pngPa
   return ops;
 }
 
-export function buildOps({ brand, copy, format = 'post', recipeId, psdPath, pngPath, heroImagePath }) {
+function appendProFinishing(ops, { brand, proEffects }) {
+  if (!proEffects) return;
+  const saveIdx = ops.findIndex(o => o.op === 'doc.save');
+  const insertAt = saveIdx >= 0 ? saveIdx : ops.length;
+  const extras = [];
+  const grade = proEffects.colorGrade || 'none';
+  if (grade === 'cinematic') {
+    extras.push({ op: 'layer.adjust', optional: true, args: { name: 'Grade_Contrast', kind: 'brightnessContrast', brightness: -4, contrast: 14 } });
+    extras.push({ op: 'layer.adjust', optional: true, args: { name: 'Grade_Color', kind: 'colorBalance', red: 4, green: 0, blue: 8 } });
+  } else if (grade === 'warm') {
+    extras.push({ op: 'layer.adjust', optional: true, args: { name: 'Grade_Warm', kind: 'colorBalance', red: 12, green: 4, blue: -10 } });
+  } else if (grade === 'cool') {
+    extras.push({ op: 'layer.adjust', optional: true, args: { name: 'Grade_Cool', kind: 'colorBalance', red: -8, green: 2, blue: 14 } });
+  } else if (grade === 'high-contrast') {
+    extras.push({ op: 'layer.adjust', optional: true, args: { name: 'Grade_Contrast', kind: 'brightnessContrast', brightness: 2, contrast: 24 } });
+  }
+  if (proEffects.vignette) {
+    extras.push({ op: 'shape.gradient', optional: true, args: { name: 'FX_Vignette', color: '#000000', angle: -90, opacityStart: 38, opacityEnd: 0 } });
+    extras.push({ op: 'layer.blend', optional: true, args: { name: 'FX_Vignette', mode: 'multiply', opacity: 65 } });
+  }
+  if (proEffects.glowAccent) {
+    const accent = hexOk(brand?.accent_color, '#E11D48');
+    extras.push({ op: 'layer.style', optional: true, args: { name: 'CTA_Button', outerGlow: { color: accent, size: 22, opacity: 45 } } });
+  }
+  if (extras.length) ops.splice(insertAt, 0, ...extras);
+}
+
+export function buildOps({ brand, copy, format = 'post', recipeId, psdPath, pngPath, heroImagePath, proEffects }) {
   const recipe = chooseRecipe(brand, recipeId);
   const ops = compileRecipe(recipe, { brand, copy, format, psdPath, pngPath, heroImagePath });
+  appendProFinishing(ops, { brand, proEffects });
   ops.recipe = { id: recipe.id, name: recipe.name };
   return ops;
 }
