@@ -11,9 +11,11 @@
     "release": "cd frontend && npm run build && cd .. && electron-builder --win nsis --publish always"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "cors": "^2.8.5",
     "electron-updater": "^6.8.11",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "electron": "^35.2.0",

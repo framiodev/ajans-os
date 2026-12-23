@@ -5,7 +5,7 @@ Sosyal medya içerik planlama ve Adobe Photoshop ile katmanlı PSD üretimi. Yol
 ## Klasörler
 - `frontend/` — React + TypeScript + Tailwind (geliştirmede `http://localhost:4000`)
 - `backend/` — Node.js + Express + SQLite (`node:sqlite`; geliştirmede `http://127.0.0.1:4010`)
-- `mcp-servers/adobe-mcp/` — Photoshop / Illustrator köprüleri (ExtendScript; UXP köprüsüne geçiliyor)
+- `mcp-servers/adobe-mcp/` — eski ExtendScript köprüleri (UXP köprüsüne geçiliyor); yeni MCP sunucusu: `backend/mcp/` (bkz. docs/mcp.md)
 - `design-memory/` — başlangıç eğitim kaynağı başlıkları
 - `electron/` — masaüstü kabuğu (paketli sürüm `http://127.0.0.1:4190`)
 

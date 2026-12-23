@@ -450,6 +450,33 @@ app.post('/api/ps/snapshot', async (req, res) => {
   }
 });
 
+// MCP köprüsü: stdio MCP sunucusu (backend/mcp/mcpServer.mjs) buraya çağrı yapar. Yalnızca loopback + belirteç.
+const MCP_OPS = new Set(['doc.create', 'doc.open', 'doc.save', 'layer.solid', 'layer.text', 'shape.rect', 'shape.ellipse', 'shape.behindText', 'shape.gradient', 'shape.arrow', 'layer.shadow', 'mask.subject', 'layer.setText', 'layer.setTextSize', 'layer.rename', 'group.create']);
+const MCP_LOG = path.join(DATA_DIR, 'mcp-log.jsonl');
+app.post('/api/mcp/ops', async (req, res) => {
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+  if (!local || req.headers['x-ajans-token'] !== BRIDGE_TOKEN) return res.status(403).json({ ok: false, error: 'Yetkisiz' });
+  const ops = Array.isArray(req.body?.ops) ? req.body.ops : [];
+  if (!ops.length || ops.length > 40 || ops.some(o => !o || !MCP_OPS.has(o.op))) return res.status(400).json({ ok: false, error: 'Gecersiz veya izinsiz islem' });
+  const log = rec => { try { fs.appendFileSync(MCP_LOG, JSON.stringify({ at: new Date().toISOString(), ...rec }) + '\n'); } catch { /* günlük yazılamadı */ } };
+  try {
+    const results = await bridge.runOps(ops, { timeoutMs: 60000 });
+    let snapshot = null;
+    try { snapshot = await bridge.request('doc.snapshot', {}); } catch { /* belge yok olabilir */ }
+    log({ ops: ops.map(o => o.op), ok: true });
+    res.json({ ok: true, results, warnings: results.warnings || [], snapshot });
+  } catch (err) {
+    log({ ops: ops.map(o => o.op), ok: false, error: err.message });
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+app.post('/api/mcp/state', async (req, res) => {
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+  if (!local || req.headers['x-ajans-token'] !== BRIDGE_TOKEN) return res.status(403).json({ ok: false, error: 'Yetkisiz' });
+  try { res.json({ ok: true, status: bridge.status(), snapshot: await bridge.request('doc.snapshot', {}) }); }
+  catch (err) { res.status(502).json({ ok: false, error: err.message }); }
+});
+
 app.get('/api/recipes', (_req, res) => res.json(listRecipes()));
 
 // Photoshop yetenek testi: yeni işlemlerin PS sürümünde çalışıp çalışmadığını tek tuşla raporlar.
