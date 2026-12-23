@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 
 type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean; stale?: boolean; draft: string[]; caption?: string; ai?: boolean; brief?: { prompt: string; aspect: string; fileName: string; sourceHint: string; checklist: string[]; saveAs: string; labelNote: string } | null };
 type Readiness = { score: number; total: number; items: { key: string; label: string; ok: boolean; hint: string }[] };
-type Plan = { ok: boolean; vaultInfo?: { brandId: string; brandName: string; logos: string[]; photos: string[]; primary: string } | null; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
+type Plan = { ok: boolean; vaultInfo?: { brandId: string; brandName: string; logos: { name: string; kind: string; boxed: boolean; role: string }[]; photos: { name: string; orientation: string; size: string; brightness: number | null }[]; primary: string } | null; readiness?: Readiness | null; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
 type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
 
-const CAL = 'kale-2027-01';
+type CalItem = { id: string; title: string; month: string; brandId: string; items: number };
+type BrandItem = { id: string; name: string };
+const KIND: Record<string, string> = { light: 'açık renkli (koyu zeminde)', dark: 'koyu (açık zeminde)', color: 'renkli', unknown: 'çözümlenemedi' };
 
 type FreeBrief = { prompt: string; aspect: string; note: string; checklist: string[]; labelNote: string; translatedKeys: string[] };
 const RECIPE_OPTS = [['foto-hero', 'Fotoğraflı Hero'], ['zit-baslik', 'Zıt Başlık'], ['editorial-dark', 'Editoryal Koyu'], ['bold-center', 'Ortalı Cesur'], ['sehir-vurgu', 'Şehir Vurgu']];
 
-function PromptMaker({ notify, seed }: { notify: (m: string) => void; seed?: string }) {
+function PromptMaker({ notify, seed, brandId }: { notify: (m: string) => void; seed?: string; brandId?: string }) {
   const [desc, setDesc] = useState(seed || '');
   const [format, setFormat] = useState('post');
   const [recipe, setRecipe] = useState('foto-hero');
@@ -18,7 +20,7 @@ function PromptMaker({ notify, seed }: { notify: (m: string) => void; seed?: str
   const [out, setOut] = useState<FreeBrief | null>(null);
   useEffect(() => { if (seed) setDesc(seed); }, [seed]);
   const make = async () => {
-    const r = await (await fetch('/api/prompts/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: desc, format, recipe, withVehicle: veh, brand_id: 'kale-seyahat' }) })).json();
+    const r = await (await fetch('/api/prompts/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: desc, format, recipe, withVehicle: veh, brand_id: brandId }) })).json();
     if (!r.ok) { notify(r.error || 'Prompt üretilemedi.'); return; }
     setOut(r.brief);
   };
@@ -26,11 +28,11 @@ function PromptMaker({ notify, seed }: { notify: (m: string) => void; seed?: str
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
       <div className="font-semibold text-zinc-200">Görsel Prompt Üretici (Firefly)</div>
       <div className="text-zinc-400">Ne istediğinizi Türkçe yazın. Tasarımın metin alanına uygun kompozisyon kuralıyla Firefly için hazır prompt üretilir.</div>
-      <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} placeholder="Örn: Uludağ'da karlı yol, gün batımı, çam ormanı" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
+      <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} placeholder="Örn: karlı bir dağ yolu, gün batımı, çam ormanı" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
       <div className="flex flex-wrap items-center gap-3">
         <select value={format} onChange={e => setFormat(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5"><option value="post">Post 4:5</option><option value="story">Story 9:16</option><option value="square">Kare 1:1</option></select>
         <select value={recipe} onChange={e => setRecipe(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5">{RECIPE_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={veh} onChange={e => setVeh(e.target.checked)} /> Referans otobüs fotoğrafı yükleyeceğim</label>
+        <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={veh} onChange={e => setVeh(e.target.checked)} /> Referans fotoğraf yükleyeceğim (ana nesne korunsun)</label>
         <button onClick={make} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 cursor-pointer">Prompt üret</button>
       </div>
       {out && (
@@ -53,17 +55,45 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
   const [campaign, setCampaign] = useState(false);
   const [permit, setPermit] = useState(false);
   const [seed, setSeed] = useState('');
+  const [cals, setCals] = useState<CalItem[]>([]);
+  const [calId, setCalId] = useState('');
+  const [brands, setBrands] = useState<BrandItem[]>([]);
   const timer = useRef<number | undefined>(undefined);
 
-  const load = async () => {
-    try { setPlan(await (await fetch(`/api/calendars/${CAL}`)).json()); } catch { notify('Takvim yüklenemedi.'); }
+  const loadList = async (pick?: string) => {
+    try {
+      const l: CalItem[] = await (await fetch('/api/calendars')).json();
+      setCals(l);
+      setCalId(prev => pick || (l.some(c => c.id === prev) ? prev : l[0]?.id || ''));
+      if (!l.length) setPlan(null);
+    } catch { notify('Takvim listesi yüklenemedi.'); }
   };
-  useEffect(() => { load(); return () => window.clearInterval(timer.current); }, []);
+  const load = async () => {
+    if (!calId) return;
+    try { setPlan(await (await fetch(`/api/calendars/${calId}`)).json()); } catch { notify('Takvim yüklenemedi.'); }
+  };
+  useEffect(() => { fetch('/api/brands').then(r => r.json()).then(setBrands).catch(() => {}); loadList(); }, []);
+  const setBrand = async (brandId: string) => {
+    await fetch(`/api/calendars/${calId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brandId }) });
+    await loadList(calId); load();
+  };
+  const importFile = async (f: File | undefined) => {
+    if (!f) return;
+    let json: unknown;
+    try { json = JSON.parse(await f.text()); } catch { notify('Dosya geçerli bir JSON değil.'); return; }
+    const r = await (await fetch('/api/calendars', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ calendar: json, brandId: cals.find(c => c.id === calId)?.brandId || brands[0]?.id || '' }) })).json();
+    if (!r.ok) { notify(r.error || 'İçe aktarılamadı.'); return; }
+    notify(`${r.calendar.items} kalemlik takvim eklendi. Üstten markasını seçin.`);
+    loadList(r.calendar.id);
+  };
+  const removeCal = async () => { if (!calId || !window.confirm('Bu takvim silinsin mi? (Üretilmiş dosyalar silinmez.)')) return; await fetch(`/api/calendars/${calId}`, { method: 'DELETE' }); setPlan(null); loadList(); };
+  useEffect(() => { load(); }, [calId]);
+  useEffect(() => () => window.clearInterval(timer.current), []);
 
   const run = async (itemIds?: string[], onlyMissing = false, refresh = false) => {
     if (!psConnected) { notify('Önce Photoshop eklentisini bağlayın.'); return; }
     const provided = { price: price.trim() || undefined, kampanya: campaign || undefined, izin: permit || undefined };
-    const r = await (await fetch(`/api/calendars/${CAL}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemIds, onlyMissing, refresh, provided }) })).json();
+    const r = await (await fetch(`/api/calendars/${calId}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemIds, onlyMissing, refresh, provided }) })).json();
     if (!r.ok) { notify(r.error || 'Başlatılamadı.'); return; }
     notify(`${r.total} tasarım üretiliyor.`);
     window.clearInterval(timer.current);
@@ -74,13 +104,26 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
     }, 2000);
   };
 
-  if (!plan) return <div className="text-xs text-zinc-400">Takvim yükleniyor…</div>;
+  const picker = (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 flex flex-wrap items-center gap-2 text-xs">
+      <span className="font-semibold text-zinc-200">Takvim</span>
+      <select value={calId} onChange={e => setCalId(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5">{cals.length ? cals.map(c => <option key={c.id} value={c.id}>{c.title} ({c.items})</option>) : <option value="">Takvim yok</option>}</select>
+      <span className="text-zinc-400">Marka</span>
+      <select value={cals.find(c => c.id === calId)?.brandId || ''} onChange={e => setBrand(e.target.value)} disabled={!calId} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5"><option value="">Seçin…</option>{brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+      <label className="rounded-lg bg-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-700 cursor-pointer">Takvim içe aktar (JSON)<input type="file" accept=".json,application/json" className="hidden" onChange={e => { importFile(e.target.files?.[0]); e.target.value = ''; }} /></label>
+      {calId && <button onClick={removeCal} className="text-zinc-500 hover:text-red-400 cursor-pointer">Sil</button>}
+    </div>
+  );
+  if (!cals.length) return <div className="space-y-4 text-xs">{picker}<div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 text-zinc-400">Henüz takvim yok. Bir takvim JSON dosyasını içe aktarın, sonra markasını seçin. Takvimler ve markalar tamamen size aittir; uygulama içinde hazır marka verisi yoktur.</div><PromptMaker notify={notify} /></div>;
+  if (!plan) return <div className="space-y-4 text-xs">{picker}<div className="text-zinc-400">Takvim yükleniyor…</div></div>;
   const total = plan.jobs.length, done = plan.jobs.filter(j => j.done).length;
   const byDate = new Map<string, Job[]>();
   plan.jobs.forEach(j => byDate.set(j.date, [...(byDate.get(j.date) || []), j]));
 
   return (
     <div className="space-y-4 text-xs">
+      {picker}
+      {!plan.brandReady && <div className="rounded-xl border border-amber-700/50 bg-amber-950/30 p-3 text-amber-300">Bu takvim için bir marka seçin. Logo, renk, font ve fotoğraflar seçtiğiniz markanın Marka Kiti'nden gelir.</div>}
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
         <div className="text-sm font-semibold text-white">{plan.calendar.title}</div>
         <div className="mt-1 text-zinc-400">{plan.calendar.rhythm}. Üretilen tasarımlar katmanlı PSD + PNG olarak çıktı klasörüne yazılır.</div>
@@ -88,7 +131,7 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
           <button onClick={() => run()} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white hover:bg-indigo-500 cursor-pointer">Tüm ayı üret</button>
           <button onClick={() => run(undefined, false, true)} className="rounded-lg bg-emerald-700 px-3 py-2 text-white hover:bg-emerald-600 cursor-pointer">Fotoğrafları / onayları uygula</button>
           <button onClick={() => run(undefined, true)} className="rounded-lg bg-zinc-800 px-3 py-2 text-zinc-200 hover:bg-zinc-700 cursor-pointer">Yalnızca eksikleri üret</button>
-          <span className="text-zinc-400">{done}/{total} hazır · Marka klasöründe {plan.photoCount} fotoğraf{plan.brandReady ? '' : ' · Kale markası ilk üretimde oluşturulur'}</span>
+          <span className="text-zinc-400">{done}/{total} hazır · Marka klasöründe {plan.photoCount} fotoğraf</span>
         </div>
         {job && (
           <div className="mt-3">
@@ -98,14 +141,16 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
         )}
       </div>
 
-      <PromptMaker notify={notify} seed={seed} />
+      <PromptMaker notify={notify} seed={seed} brandId={plan.vaultInfo?.brandId} />
 
       {plan.vaultInfo && (
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-zinc-300">
-          <div className="font-semibold text-zinc-200">Kullanılan marka klasörü: {plan.vaultInfo.brandName} <span className="font-normal text-zinc-500">({plan.vaultInfo.brandId})</span></div>
-          <div className={plan.vaultInfo.logos.length ? 'text-emerald-400' : 'text-amber-400'}>Logo: {plan.vaultInfo.logos.length ? plan.vaultInfo.logos.join(', ') : 'bulunamadı — .png olarak Marka Kiti > Logo klasörüne yükleyin'}</div>
-          <div className={plan.vaultInfo.photos.length ? 'text-emerald-400' : 'text-amber-400'}>Fotoğraf: {plan.vaultInfo.photos.length ? `${plan.vaultInfo.photos.length} adet (${plan.vaultInfo.photos.slice(0, 6).join(', ')})` : 'bulunamadı'}</div>
-          <div className="text-zinc-400">Ana renk: {plan.vaultInfo.primary || 'kitte yok (varsayılan kullanılır)'}</div>
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-zinc-300 space-y-1">
+          <div className="font-semibold text-zinc-200">Kullanılan marka klasörü: {plan.vaultInfo.brandName}</div>
+          {plan.vaultInfo.logos.length ? plan.vaultInfo.logos.map(l => (
+            <div key={l.name} className="text-emerald-400">Logo: {l.name} — {KIND[l.kind] || l.kind}{l.role ? ` · ${l.role}` : ''}{l.boxed ? ' · arka planı saydam değil, kutu gibi görünebilir' : ''}</div>
+          )) : <div className="text-amber-400">Logo bulunamadı — .png olarak Marka Kiti → Logo klasörüne yükleyin</div>}
+          <div className={plan.vaultInfo.photos.length ? 'text-emerald-400' : 'text-amber-400'}>Fotoğraf: {plan.vaultInfo.photos.length ? plan.vaultInfo.photos.map(p => `${p.name}${p.size ? ` (${p.orientation === 'landscape' ? 'yatay' : p.orientation === 'portrait' ? 'dikey' : 'kare'} ${p.size})` : ''}`).join(', ') : 'bulunamadı'}</div>
+          <div className="text-zinc-400">Ana renk: {plan.vaultInfo.primary || 'kitte yok (markanın kayıtlı rengi kullanılır)'}</div>
         </div>
       )}
 

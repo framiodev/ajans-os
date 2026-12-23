@@ -55,31 +55,11 @@ type FormatId = 'post' | 'story' | 'linkedin';
 interface LayerNode { name: string; kind: string; opacity?: number; visible?: boolean; children?: LayerNode[] }
 interface RecipeInfo { id: string; name: string; description: string }
 
-const DEFAULT_COPY: Record<string, { eyebrow: string; title: string; desc: string; cta: string }> = {
-  vega: {
-    eyebrow: 'KARİYER FIRSATI',
-    title: 'Gayrimenkulde Kendi Başarını Yönet.',
-    desc: 'Güçlü marka desteği, profesyonel eğitim ve yüksek kazanç modeliyle danışman ekibimize katıl.',
-    cta: 'Hemen Başvur →'
-  },
-  nefis: {
-    eyebrow: 'ŞEFİN ÖZEL TABAĞI',
-    title: 'Akşamın Lezzeti Ateşten Sofranıza.',
-    desc: 'Özel dinlendirilmiş etler ve sıcak atmosferimizle hafta sonu masanızı şimdiden ayırtın.',
-    cta: 'Masa Ayırt →'
-  },
-  aura: {
-    eyebrow: 'ESTETİK DİŞ HEKİMLİĞİ',
-    title: 'Doğal ve Sağlıklı Gülüş Tasarımı.',
-    desc: 'Dijital ölçüm teknolojisi ve uzman hekim kadromuzla size özel tedavi planı.',
-    cta: 'Ücretsiz Ön Görüşme →'
-  }
-};
 
 export default function App() {
   const [view, setView] = useState<ViewId>('studio');
   const [brands, setBrands] = useState<Brand[]>([]);
-  const [activeBrandId, setActiveBrandId] = useState<string>('vega');
+  const [activeBrandId, setActiveBrandId] = useState<string>('');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [format, setFormat] = useState<FormatId>('post');
   const [showGrid, setShowGrid] = useState(false);
@@ -248,18 +228,18 @@ export default function App() {
   }, [activeBrandId, brands]);
 
   const activeBrand = brands.find(b => b.id === activeBrandId) || {
-    id: 'vega',
-    name: 'Vega Gayrimenkul',
-    sector: 'Gayrimenkul',
+    id: '',
+    name: 'Marka seçilmedi',
+    sector: 'Genel',
     tone: 'Kurumsal',
-    primary_color: '#0B1120',
-    secondary_color: '#172554',
-    accent_color: '#D4AF37',
+    primary_color: '#111827',
+    secondary_color: '#374151',
+    accent_color: '#6366F1',
     font_family: 'Montserrat',
-    website: 'vegagayrimenkul.com'
+    website: ''
   };
 
-  const copy = activeCopy || DEFAULT_COPY[activeBrand.id] || {
+  const copy = activeCopy || {
     eyebrow: activeBrand.sector.toUpperCase(),
     title: `${activeBrand.name} ile Fark Yaratın.`,
     desc: `${activeBrand.tone} yaklaşımımızla hedef kitlenize en etkili şekilde ulaşın.`,
@@ -577,7 +557,7 @@ export default function App() {
               { id: 'studio', label: 'Tasarım Stüdyosu (MCP)', icon: Layers },
               { id: 'campaign', label: 'Brief & Otomatik Üretim', icon: Zap },
               { id: 'calendar', label: '30 Günlük Strateji', icon: Calendar },
-              { id: 'pscal', label: 'Ps Takvimi (Kale)', icon: Calendar },
+              { id: 'pscal', label: 'Ps Takvimi', icon: Calendar },
               { id: 'brands', label: 'Müşteri & Marka Merkezi', icon: Building2 }
             ].map(item => {
               const Icon = item.icon;
