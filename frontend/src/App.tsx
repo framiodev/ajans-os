@@ -1,3 +1,4 @@
+import PsCalendar from './PsCalendar';
 import { useEffect, useState } from 'react';
 import {
   Layers,
@@ -49,7 +50,7 @@ interface StrategyItem {
   goal: string;
 }
 
-type ViewId = 'studio' | 'campaign' | 'calendar' | 'brands' | 'memory' | 'integrations';
+type ViewId = 'studio' | 'campaign' | 'calendar' | 'pscal' | 'brands' | 'memory' | 'integrations';
 type FormatId = 'post' | 'story' | 'linkedin';
 interface LayerNode { name: string; kind: string; opacity?: number; visible?: boolean; children?: LayerNode[] }
 interface RecipeInfo { id: string; name: string; description: string }
@@ -576,6 +577,7 @@ export default function App() {
               { id: 'studio', label: 'Tasarım Stüdyosu (MCP)', icon: Layers },
               { id: 'campaign', label: 'Brief & Otomatik Üretim', icon: Zap },
               { id: 'calendar', label: '30 Günlük Strateji', icon: Calendar },
+              { id: 'pscal', label: 'Ps Takvimi (Kale)', icon: Calendar },
               { id: 'brands', label: 'Müşteri & Marka Merkezi', icon: Building2 }
             ].map(item => {
               const Icon = item.icon;
@@ -647,6 +649,7 @@ export default function App() {
               {view === 'brands' && 'Müşteri & Marka Merkezi'}
               {view === 'memory' && 'Araştırma & Öğrenme Kütüphanesi'}
               {view === 'integrations' && 'API Bağlantıları'}
+              {view === 'pscal' && 'Ps İçerik Takvimi'}
             </h1>
             <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-zinc-800/60 border border-zinc-700 text-[11px] font-mono text-zinc-300">
               <CheckCircle2 className="w-3 h-3" /> {qaScore === null ? 'QA: ölçülmedi' : `QA ${qaScore}/100`}
@@ -1092,6 +1095,8 @@ export default function App() {
         )}
 
         {/* INTEGRATIONS VIEW */}
+        {view === 'pscal' && <PsCalendar psConnected={psStatus.connected} notify={notify} />}
+
         {view === 'integrations' && (
           <div className="flex-1 p-6 overflow-y-auto">
             <div className="max-w-xl bg-zinc-900/50 border border-zinc-800 rounded-xl p-5 space-y-4 text-xs">
