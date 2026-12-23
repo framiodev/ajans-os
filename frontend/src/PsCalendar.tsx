@@ -7,12 +7,52 @@ type JobState = { state: string; total: number; done: number; error?: string; re
 
 const CAL = 'kale-2027-01';
 
+type FreeBrief = { prompt: string; aspect: string; note: string; checklist: string[]; labelNote: string; translatedKeys: string[] };
+const RECIPE_OPTS = [['foto-hero', 'Fotoğraflı Hero'], ['zit-baslik', 'Zıt Başlık'], ['editorial-dark', 'Editoryal Koyu'], ['bold-center', 'Ortalı Cesur'], ['sehir-vurgu', 'Şehir Vurgu']];
+
+function PromptMaker({ notify, seed }: { notify: (m: string) => void; seed?: string }) {
+  const [desc, setDesc] = useState(seed || '');
+  const [format, setFormat] = useState('post');
+  const [recipe, setRecipe] = useState('foto-hero');
+  const [veh, setVeh] = useState(false);
+  const [out, setOut] = useState<FreeBrief | null>(null);
+  useEffect(() => { if (seed) setDesc(seed); }, [seed]);
+  const make = async () => {
+    const r = await (await fetch('/api/prompts/scene', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: desc, format, recipe, withVehicle: veh, brand_id: 'kale-seyahat' }) })).json();
+    if (!r.ok) { notify(r.error || 'Prompt üretilemedi.'); return; }
+    setOut(r.brief);
+  };
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
+      <div className="font-semibold text-zinc-200">Görsel Prompt Üretici (Firefly)</div>
+      <div className="text-zinc-400">Ne istediğinizi Türkçe yazın. Tasarımın metin alanına uygun kompozisyon kuralıyla Firefly için hazır prompt üretilir.</div>
+      <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} placeholder="Örn: Uludağ'da karlı yol, gün batımı, çam ormanı" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
+      <div className="flex flex-wrap items-center gap-3">
+        <select value={format} onChange={e => setFormat(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5"><option value="post">Post 4:5</option><option value="story">Story 9:16</option><option value="square">Kare 1:1</option></select>
+        <select value={recipe} onChange={e => setRecipe(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1.5">{RECIPE_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={veh} onChange={e => setVeh(e.target.checked)} /> Referans otobüs fotoğrafı yükleyeceğim</label>
+        <button onClick={make} className="rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-500 cursor-pointer">Prompt üret</button>
+      </div>
+      {out && (
+        <div className="space-y-2">
+          <div className="whitespace-pre-wrap rounded bg-zinc-950 p-2 text-[11px] text-zinc-200">{out.prompt}</div>
+          <button onClick={() => { navigator.clipboard?.writeText(out.prompt); notify('Prompt kopyalandı.'); }} className="text-indigo-400 hover:underline cursor-pointer">Prompt'u kopyala</button>
+          <div className="text-zinc-500">{out.note}</div>
+          <ul className="list-disc pl-4 text-zinc-400">{out.checklist.map(c => <li key={c}>{c}</li>)}</ul>
+          <div className="text-zinc-500">{out.labelNote}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function PsCalendar({ psConnected, notify }: { psConnected: boolean; notify: (m: string) => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [job, setJob] = useState<JobState | null>(null);
   const [price, setPrice] = useState('');
   const [campaign, setCampaign] = useState(false);
   const [permit, setPermit] = useState(false);
+  const [seed, setSeed] = useState('');
   const timer = useRef<number | undefined>(undefined);
 
   const load = async () => {
@@ -58,6 +98,8 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
         )}
       </div>
 
+      <PromptMaker notify={notify} seed={seed} />
+
       {plan.readiness && (
         <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
           <div className="mb-2 font-semibold text-zinc-200">Marka Kiti hazırlığı: {plan.readiness.score}/{plan.readiness.total} <span className="font-normal text-zinc-500">(Müşteri & Marka Merkezi &gt; Marka Kiti)</span></div>
@@ -84,6 +126,7 @@ export default function PsCalendar({ psConnected, notify }: { psConnected: boole
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">{jobs[0].recipe}</span>
               {jobs.map(j => <span key={j.format} className={`rounded px-1.5 py-0.5 ${j.done ? 'bg-emerald-900/50 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>{j.format}{j.done ? (j.stale ? ' ↻' : ' ✓') : ''}</span>)}
               {jobs[0].heroName && <span className="text-zinc-500">foto: {jobs[0].heroName}</span>}
+              {!jobs[0].brief && <button onClick={() => { setSeed(jobs[0].copy.title); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="text-zinc-400 hover:underline cursor-pointer">görsel prompt'u</button>}
               {jobs[0].caption && <button onClick={() => { navigator.clipboard?.writeText(jobs[0].caption!); notify('Açıklama kopyalandı.'); }} className="text-zinc-400 hover:underline cursor-pointer">açıklama</button>}
               <button onClick={() => run([jobs[0].id])} className="ml-auto text-indigo-400 hover:underline cursor-pointer">üret</button>
             </div>
