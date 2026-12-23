@@ -1,6 +1,7 @@
 // Marka klasörü (Brand Vault): her marka için diskte bir klasör; kurumsal kimlik, logo, font, fotoğraf, referans, üretilenler.
 import fs from 'node:fs';
 import path from 'node:path';
+import { analyzeLogo } from './imageInsights.mjs';
 
 export const FOLDERS = {
   logo: new Set(['.png']),
@@ -122,15 +123,16 @@ export function pngSize(file) {
 
 const lum = h => { const n = parseInt(h.slice(1), 16); const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
 
-// Koyu ve açık zemin için logo sürümlerini çözer; biri yoksa diğeri yedek olur.
-export function resolveLogos(dir, kit) {
-  const files = scan(dir).logo.map(f => f.name);
+// Koyu ve açık zemin için logo sürümlerini çözer. Dosya adına bakılmaz: kitte açıkça seçilmediyse logonun
+// görünen pikselleri analiz edilir (açık/koyu/renkli). Koyu zemine açık logo, açık zemine koyu ya da renkli logo uygun düşer.
+export function resolveLogos(dir, kit, analyze = analyzeLogo) {
+  const files = scan(dir).logo;
   const exact = n => { if (!n) return null; const full = path.join(dir, 'logo', safeFileName(n)); return fs.existsSync(full) && path.extname(full).toLowerCase() === '.png' ? { path: full, size: pngSize(full) } : null; };
-  const hintDark = files.find(n => /(light|beyaz|white|acik|açık)/i.test(n));   // koyu zeminde kullanılan açık renkli logo
-  const hintLight = files.find(n => /(dark|siyah|black|koyu)/i.test(n));       // açık zeminde kullanılan koyu renkli logo
-  const first = files[0];
-  const onDark = exact(kit.logo.onDark) || exact(hintDark) || exact(first) || exact(kit.logo.onLight) || exact(hintLight);
-  const onLight = exact(kit.logo.onLight) || exact(hintLight) || exact(first) || exact(kit.logo.onDark) || exact(hintDark);
+  const info = files.map(f => ({ f, a: analyze(f.fullPath) || { kind: 'unknown' } }));
+  const pick = kinds => { for (const k of kinds) { const m = info.find(x => x.a.kind === k && !x.a.boxed) || info.find(x => x.a.kind === k); if (m) return exact(m.f.name); } return null; };
+  const first = files[0] ? exact(files[0].name) : null;
+  const onDark = exact(kit.logo?.onDark) || pick(['light', 'color', 'unknown', 'dark']) || first;
+  const onLight = exact(kit.logo?.onLight) || pick(['dark', 'color', 'unknown', 'light']) || first;
   return { onDark, onLight };
 }
 
@@ -147,14 +149,11 @@ export function vaultReport(dir, kit, dbBrand) {
 
 // Marka Kiti hazırlık denetimi: üretimin kalitesi bu materyallere bağlıdır.
 export function kitReadiness(kit, assets, dbBrand = {}) {
-  const photos = assets.photos || [];
-  const named = rx => photos.filter(a => rx.test(a.name.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).length;
   const items = [
-    { key: 'logo', label: 'Logo (açık ve koyu zemin için)', ok: (assets.logo || []).length >= 2, hint: 'logo/ klasörüne iki PNG: koyu zeminde ve açık zeminde okunan sürüm.' },
+    { key: 'logo', label: 'Logo (saydam arka planlı PNG)', ok: (assets.logo || []).length >= 1, hint: 'logo/ klasörüne PNG ekleyin. Açık ve koyu zemin için iki sürüm önerilir; sistem hangisinin nerede okunacağını görüntüden anlar.' },
     { key: 'colors', label: 'Marka renkleri (ana, vurgu)', ok: !!(kit.colors.primary && kit.colors.accent), hint: 'Resmî renk kodlarını girin.' },
-    { key: 'fonts', label: 'Marka fontu (başlık ve gövde)', ok: !!((kit.fontHeading || dbBrand.font_family) && (assets.fonts || []).length), hint: 'Font dosyalarını fonts/ klasörüne koyun ve Windows’a kurun (ExtraBold/Black dahil).' },
-    { key: 'vehicles', label: 'Araç fotoğrafları (en az 5)', ok: named(/otobus|arac|filo|bus|euroline|relax/) >= 5, hint: 'Dosya adına "otobus" yazın: otobus-otogar-01.jpg gibi.' },
-    { key: 'routes', label: 'Rota/şehir fotoğrafları', ok: named(/bursa|izmir|istanbul|uludag|ankara|antalya/) >= 3, hint: 'Dosya adına şehri yazın: bursa-kis.jpg, uludag-drone.jpg.' },
+    { key: 'fonts', label: 'Marka fontu (başlık ve gövde)', ok: !!((kit.fontHeading || dbBrand.font_family) && (assets.fonts || []).length), hint: 'Font dosyalarını fonts/ klasörüne koyun ve Windows’a kurun (kalın ağırlıklar dahil).' },
+    { key: 'photos', label: 'Fotoğraflar (en az 5, yüksek çözünürlüklü)', ok: (assets.photos || []).length >= 5, hint: 'Tasarımlarda kullanılacak gerçek fotoğrafları photos/ klasörüne koyun. Dosya adı önemli değil; sistem görüntüyü analiz eder.' },
     { key: 'contact', label: 'İletişim (telefon, web)', ok: !!(kit.contact?.phone && kit.contact?.web), hint: 'Telefon ve web adresini girin.' },
     { key: 'references', label: 'Referans hesaplar', ok: (kit.references || []).length >= 1, hint: 'Beğendiğiniz hesapları ekleyin.' },
     { key: 'tone', label: 'Ton ve yasaklı sözcükler', ok: !!kit.tone, hint: 'Marka sesini birkaç sözcükle yazın.' }

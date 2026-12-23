@@ -19,9 +19,11 @@ import { buildOps, listRecipes } from './services/ps/recipes.mjs';
 import { parseRevision, pickLayer } from './services/ps/revise.mjs';
 import { selfTestOps, SELFTEST_NOTES } from './services/ps/selftest.mjs';
 import * as vault from './services/brandVault.mjs';
+import { analyzePhoto, analyzeLogo } from './services/imageInsights.mjs';
 import { safeFormat, safeSegment } from './security.mjs';
 import { buildFreeBrief } from './services/sceneBrief.mjs';
-import { listCalendars, getCalendar, planJobs, needsRefresh } from './services/calendar.mjs';
+import { planJobs, needsRefresh, normalizeCalendar } from './services/calendar.mjs';
+import { createCalendarStore } from './services/calendarStore.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -123,6 +125,7 @@ app.get('/api/brands/:id/assets', (req, res) => {
 });
 
 // ---- Marka klasörü (Brand Vault) ----
+const firstBrandId = () => db.prepare('SELECT id FROM brands ORDER BY created_at ASC LIMIT 1').get()?.id || '';
 const brandRow = id => db.prepare('SELECT * FROM brands WHERE id = ?').get(id);
 function brandVaultDir(brand) {
   const dir = vault.vaultDir(DATA_DIR, brand.id);
@@ -206,7 +209,7 @@ app.delete('/api/outputs/:filename', (req, res) => {
 app.post('/api/adobe/photoshop/pro-jsx', async (req, res) => {
   try {
     const { brand_id, copy, format, heroImagePath } = req.body || {};
-    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || 'vega');
+    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
     if (!brand) return res.status(404).json({ error: 'Marka bulunamadi' });
     const hero = heroImagePath ? validatedPath(heroImagePath, allowedImageRoots(), IMAGE_EXTS) : '';
     if (heroImagePath && !hero) return res.status(400).json({ ok: false, error: 'Gecersiz gorsel yolu' });
@@ -270,7 +273,7 @@ app.post('/api/campaigns', (req, res) => {
   db.prepare(`
     INSERT INTO campaigns (id, brand_id, title, brief, status, qa_score)
     VALUES (?, ?, ?, ?, 'draft', NULL)
-  `).run(id, brand_id || 'vega', title || 'Yeni Kampanya', brief || '');
+  `).run(id, brand_id || firstBrandId(), title || 'Yeni Kampanya', brief || '');
   const created = db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id);
   res.status(201).json(created);
 });
@@ -278,7 +281,7 @@ app.post('/api/campaigns', (req, res) => {
 // Strategy Generation (Claude / Gemini / Offline Fallback)
 app.post('/api/strategy/generate', async (req, res) => {
   const { brand_id, brief } = req.body || {};
-  const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || 'vega');
+  const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
   if (!brand) return res.status(404).json({ error: 'Marka bulunamadi' });
 
   const result = await generateStrategyAndCalendar({ brand, brief });
@@ -336,7 +339,7 @@ app.get('/api/export/proposal/:brandId', (req, res) => {
 app.post('/api/adobe/photoshop/create', async (req, res) => {
   try {
     const { brand_id, copy, format } = req.body || {};
-    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || 'vega');
+    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
     if (!brand) return res.status(404).json({ error: 'Marka bulunamadi' });
     const result = await generatePostPsd({ brand, copy: copy || {}, format: format || 'post', outputDir: OUTPUT_DIR });
     res.json({ ok: true, ...result });
@@ -363,7 +366,7 @@ app.post('/api/adobe/photoshop/revise', async (req, res) => {
 app.post('/api/adobe/illustrator/create', async (req, res) => {
   try {
     const { brand_id, copy, format } = req.body || {};
-    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || 'vega');
+    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
     if (!brand) return res.status(404).json({ error: 'Marka bulunamadi' });
     const result = await generateVectorPostAi({ brand, copy: copy || {}, format: format || 'post', outputDir: OUTPUT_DIR });
     res.json({ ok: true, ...result });
@@ -403,7 +406,7 @@ app.post('/api/system/install-update', (_req, res) => {
 app.post('/api/qa/evaluate', async (req, res) => {
   try {
     const { brand_id, pngPath, psdPath, copy } = req.body || {};
-    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || 'vega');
+    const brand = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
     if (!brand) return res.status(404).json({ error: 'Marka bulunamadi' });
     const safePng = pngPath ? validatedPath(pngPath, [OUTPUT_DIR], new Set(['.png'])) : null;
     if (pngPath && !safePng) return res.status(400).json({ ok: false, error: 'Gecersiz PNG yolu (yalnizca cikti klasoru)' });
@@ -503,7 +506,7 @@ app.post('/api/ps/selftest', async (_req, res) => {
 });
 
 async function generateOne({ brand_id, copy, format, recipe, heroImagePath, base }) {
-  const brandRaw = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || 'vega');
+  const brandRaw = db.prepare('SELECT * FROM brands WHERE id = ?').get(brand_id || firstBrandId());
   if (!brandRaw) { const e = new Error('Marka bulunamadi'); e.status = 404; throw e; }
   const brand = brandWithKit(brandRaw);
   const fmt = safeFormat(format);
@@ -532,30 +535,6 @@ app.post('/api/ps/generate', async (req, res) => {
 });
 
 // ---- İçerik takvimi ----
-const KALE_BRAND = { id: 'kale-seyahat', name: 'Kale Seyahat', sector: 'Şehirlerarası Otobüs', tone: 'Samimi, güvenilir, sıcak', primary: '#C8102E', secondary: '#8E0B21', accent: '#FFFFFF', font: 'Montserrat', website: 'https://www.kaleseyahat.com.tr' };
-function ensureCalendarBrand(calendar) {
-  if (calendar.brandId !== KALE_BRAND.id) return brandRow(calendar.brandId);
-  let row = brandRow(KALE_BRAND.id);
-  if (!row) {
-    db.prepare('INSERT INTO brands (id, name, sector, tone, primary_color, secondary_color, accent_color, font_family, website) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(KALE_BRAND.id, KALE_BRAND.name, KALE_BRAND.sector, KALE_BRAND.tone, KALE_BRAND.primary, KALE_BRAND.secondary, KALE_BRAND.accent, KALE_BRAND.font, KALE_BRAND.website);
-    row = brandRow(KALE_BRAND.id);
-  }
-  const dir = brandVaultDir(row);
-  if (!fs.existsSync(path.join(dir, 'brand.json'))) vault.writeKit(dir, KALE_KIT);
-  return row;
-}
-const KALE_KIT = {
-  fontHeading: 'Montserrat', fontBody: 'Montserrat',
-  colors: { primary: '#C8102E', secondary: '#8E0B21', accent: '#FFFFFF' },
-  tone: 'Samimi, güvenilir, sıcak; kısa cümleler; soru ile biten etkileşim',
-  forbidden: ['ucuz', 'kelepir', 'en iyi', 'garanti'],
-  contact: { phone: '0850 811 59 59', web: 'kaleseyahat.com.tr', whatsapp: '' },
-  hashtags: ['#Kaleyiz', '#KaleSeyahat', '#guvenleheryere'],
-  references: [{ handle: 'varanturkiye', role: 'Yapı ve etkileşim kurgusu (reel, anket, güven içeriği)' }, { handle: 'uludagturizmcomtr', role: 'Net sefer duyurusu ve filo estetiği' }],
-  ctaPhrases: ['Bilet Al', 'Rotanı Seç', 'Yorumla', 'Bizi Tanıyın'],
-  notes: 'Renk kodları tahminidir: resmî kırmızıyı girin. Logo (açık/koyu) ve font dosyaları eklenmeli.'
-};
 // Serbest metinden Firefly prompt'u (tasarımda eksik görsel için)
 app.post('/api/prompts/scene', (req, res) => {
   const { description, format, recipe, withVehicle, brand_id } = req.body || {};
@@ -566,53 +545,68 @@ app.post('/api/prompts/scene', (req, res) => {
   res.json({ ok: true, brief });
 });
 
-// Takvimin markası: kullanıcı Kale için başka bir marka kaydı açıp dosyaları oraya yüklediyse, dosyası olan kaydı kullan.
-const normName = v => String(v || '').toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function vaultScore(row) {
-  const dir = brandVaultDir(row);
-  const sc = vault.scan(dir);
-  const kit = vault.readKit(dir);
-  return { row, dir, kit, sc, score: sc.logo.length * 3 + sc.photos.length + (kit.colors?.primary ? 1 : 0) };
-}
-function resolveCalendarBrand(cal) {
-  const primary = ensureCalendarBrand(cal);
-  if (cal.brandId !== KALE_BRAND.id) return primary;
-  const key = normName(cal.brandId).replace(/[^a-z]/g, '');
-  const cands = db.prepare('SELECT * FROM brands').all().filter(b => normName(b.name + ' ' + b.id).includes('kale'));
-  let best = vaultScore(primary);
-  for (const b of cands) {
-    if (b.id === primary.id) continue;
-    const c = vaultScore(b);
-    if (c.score > best.score) best = c;
-  }
-  return best.row;
-}
+const calendars = createCalendarStore(DATA_DIR);
+const knownRecipeIds = () => listRecipes().map(r => r.id);
 
 const calJobs = new Map();
 const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
 const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
 
-app.get('/api/calendars', (_req, res) => res.json(listCalendars()));
+app.get('/api/calendars', (_req, res) => res.json(calendars.list()));
+
+app.post('/api/calendars', (req, res) => {
+  try {
+    const cal = normalizeCalendar(req.body?.calendar ?? req.body, knownRecipeIds());
+    const brandId = String(req.body?.brandId || cal.brandId || '');
+    if (brandId && !brandRow(brandId)) return res.status(400).json({ ok: false, error: 'Marka bulunamadi' });
+    cal.brandId = brandId;
+    res.json({ ok: true, calendar: { id: cal.id, title: cal.title, brandId: cal.brandId, items: cal.items.length }, saved: !!calendars.save(cal) });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); }
+});
+
+app.put('/api/calendars/:id', (req, res) => {
+  const cal = calendars.get(req.params.id);
+  if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
+  const brandId = String(req.body?.brandId || '');
+  if (brandId && !brandRow(brandId)) return res.status(400).json({ ok: false, error: 'Marka bulunamadi' });
+  calendars.save({ ...cal, brandId });
+  res.json({ ok: true });
+});
+
+app.delete('/api/calendars/:id', (req, res) => res.json({ ok: calendars.remove(req.params.id) }));
 
 app.get('/api/calendars/:id', (req, res) => {
-  const cal = getCalendar(req.params.id);
+  const cal = calendars.get(req.params.id);
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
-  const row = resolveCalendarBrand(cal);
-  const scanned = row ? vault.scan(brandVaultDir(row)) : { photos: [], generated: [], logo: [] };
+  const row = cal.brandId ? brandRow(cal.brandId) : null;
+  const dir = row ? brandVaultDir(row) : null;
+  const scanned = dir ? vault.scan(dir) : { photos: [], generated: [], logo: [] };
   const photos = scanned.photos;
-  const kit = row ? vault.readKit(brandVaultDir(row)) : {};
+  const kit = dir ? vault.readKit(dir) : {};
   const readiness = row ? vault.kitReadiness(kit, scanned, row) : null;
   const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit });
   const done = new Set(fs.existsSync(OUTPUT_DIR) ? fs.readdirSync(OUTPUT_DIR).filter(f => f.endsWith('.psd')).map(f => f.slice(0, -4)) : []);
-  res.json({ ok: true, calendar: cal, brandReady: !!row, readiness, vaultInfo: row ? { brandId: row.id, brandName: row.name, logos: scanned.logo.map(a => a.name), photos: photos.map(a => a.name), primary: kit.colors?.primary || '' } : null, photoCount: photos.length, skipped, jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) })) });
+  const logos = dir ? vault.resolveLogos(dir, kit) : {};
+  const sum = a => { const i = analyzePhoto(a.fullPath); return { name: a.name, orientation: i?.orientation || '', size: i ? `${i.w}×${i.h}` : '', brightness: i?.brightness ?? null }; };
+  res.json({
+    ok: true, calendar: cal, brandReady: !!row, readiness,
+    vaultInfo: row ? {
+      brandId: row.id, brandName: row.name, primary: kit.colors?.primary || row.primary_color || '',
+      logos: scanned.logo.map(a => { const i = analyzeLogo(a.fullPath); return { name: a.name, kind: i?.kind || 'unknown', boxed: !!i?.boxed, role: logos.onDark?.path === a.fullPath && logos.onLight?.path === a.fullPath ? 'her iki zemin' : logos.onDark?.path === a.fullPath ? 'koyu zeminde' : logos.onLight?.path === a.fullPath ? 'açık zeminde' : '' }; }),
+      photos: photos.map(sum)
+    } : null,
+    photoCount: photos.length, skipped,
+    jobs: jobs.map(j => ({ ...j, heroImagePath: undefined, done: done.has(j.base), stale: done.has(j.base) && needsRefresh(j, readManifest(j.base)) }))
+  });
 });
 
 app.post('/api/calendars/:id/run', (req, res) => {
-  const cal = getCalendar(req.params.id);
+  const cal = calendars.get(req.params.id);
   if (!cal) return res.status(404).json({ ok: false, error: 'Takvim bulunamadi' });
+  if (!cal.brandId || !brandRow(cal.brandId)) return res.status(400).json({ ok: false, error: 'Takvim için bir marka seçin.' });
   if (![...calJobs.values()].every(j => j.state !== 'running')) return res.status(409).json({ ok: false, error: 'Calisan bir takvim uretimi var' });
   const { itemIds, formats, provided, onlyMissing, refresh } = req.body || {};
-  const row = resolveCalendarBrand(cal);
+  const row = brandRow(cal.brandId);
   const scanned = vault.scan(brandVaultDir(row));
   const photos = scanned.photos;
   const { jobs, skipped } = planJobs(cal, { photos, generated: scanned.generated, kit: vault.readKit(brandVaultDir(row)), provided: provided || {}, itemIds: Array.isArray(itemIds) ? itemIds : undefined, formats: Array.isArray(formats) ? formats : undefined });

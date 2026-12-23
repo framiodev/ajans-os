@@ -4,7 +4,7 @@ import { SEED_RECIPES, compileRecipe, buildOps, chooseRecipe, colorTokens, contr
 import { OPS } from '../services/ps/bridge.mjs';
 import { SAFE, FORMAT_DIMS } from '../services/ps/lint.mjs';
 
-const brand = { id: 'vega', name: 'Vega Gayrimenkul', sector: 'Gayrimenkul', primary_color: '#0F172A', accent_color: '#D4A72C', font_family: 'Inter', website: 'https://vegagayrimenkul.com/' };
+const brand = { id: 'brand-a', name: 'Örnek Marka', sector: 'Hizmet', primary_color: '#0F172A', accent_color: '#D4A72C', font_family: 'Inter', website: 'https://ornek.test/' };
 const FORMATS = ['post', 'story', 'square', 'linkedin'];
 const BRIEFS = [
   { eyebrow: 'Kariyer Fırsatı', title: 'Gayrimenkulde Kendi Başarını Yönet.', desc: 'Güçlü marka desteği, profesyonel eğitim ve yüksek kazanç modeliyle danışman ekibimize katıl.', cta: 'Hemen Başvur →' },
@@ -152,10 +152,10 @@ test('story formatında içerik büyütülür (alt yarı boş kalmasın) ve yine
 });
 
 test('otomatik seçim eski üç tarifle sınırlı kalır (marka sürekliliği bozulmaz)', () => {
-  for (const id of ['vega', 'a', 'baskent', 'framio', 'x1']) {
+  for (const id of ['brand-a', 'a', 'brand-b', 'brand-c', 'x1']) {
     assert.ok(!chooseRecipe({ id }).manual);
   }
-  assert.equal(chooseRecipe({ id: 'vega' }, 'sehir-vurgu').id, 'sehir-vurgu');
+  assert.equal(chooseRecipe({ id: 'brand-a' }, 'sehir-vurgu').id, 'sehir-vurgu');
 });
 
 test('marka kiti: logo görseli Brand_Logo metninin yerine geçer, sonraki katmanlar mutlak yerleşir; fontlar başlık/gövde ayrılır', () => {

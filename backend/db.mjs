@@ -82,17 +82,7 @@ db.exec(`
 try { db.exec("ALTER TABLE brands ADD COLUMN brand_guidelines_md TEXT DEFAULT ''"); } catch {}
 try { db.exec("ALTER TABLE brands ADD COLUMN assets_dir TEXT DEFAULT ''"); } catch {}
 
-// Seed initial brands if empty
-const brandCount = db.prepare('SELECT COUNT(*) as c FROM brands').get().c;
-if (brandCount === 0) {
-  const insertBrand = db.prepare(`
-    INSERT INTO brands (id, name, sector, tone, primary_color, secondary_color, accent_color, font_family, website)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertBrand.run('vega', 'Vega Gayrimenkul', 'Gayrimenkul & Yatırım', 'Güven veren, prestijli, net', '#0B1120', '#172554', '#D4AF37', 'Montserrat / Inter', 'vegagayrimenkul.com');
-  insertBrand.run('nefis', 'Nefis Ocakbaşı', 'Restoran & Gastronomi', 'İştah açıcı, sıcak, davetkar', '#431407', '#7C2D12', '#FDE68A', 'Playfair Display / Lato', 'nefisocakbasi.com');
-  insertBrand.run('aura', 'Aura Dental Klinik', 'Sağlık & Estetik Diş', 'Bilgilendirici, ferah, güvenilir', '#083344', '#0E7490', '#E0F2FE', 'Plus Jakarta Sans', 'auradental.com');
-}
+// Markalar kullanıcı tarafından oluşturulur; kodda hazır marka yoktur.
 
 // Seed curated YouTube design recipes (11 Turkish & Global channels incl. Hasan Can Keleş)
 try {
