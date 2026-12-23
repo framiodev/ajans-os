@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState } from 'react';
+
+type Job = { id: string; date: string; pillar: string; format: string; recipe: string; copy: { title: string }; heroName?: string; warnings: string[]; done: boolean };
+type Plan = { ok: boolean; calendar: { title: string; pillars: Record<string, string>; rhythm: string }; brandReady: boolean; photoCount: number; skipped: { id: string; date: string; reason: string }[]; jobs: Job[] };
+type JobState = { state: string; total: number; done: number; error?: string; results: { id: string; format: string; ok: boolean; lintOk?: boolean; error?: string; warnings?: string[] }[] };
+
+const CAL = 'kale-2027-01';
+
+export default function PsCalendar({ psConnected, notify }: { psConnected: boolean; notify: (m: string) => void }) {
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [job, setJob] = useState<JobState | null>(null);
+  const [price, setPrice] = useState('');
+  const [campaign, setCampaign] = useState(false);
+  const [permit, setPermit] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+
+  const load = async () => {
+    try { setPlan(await (await fetch(`/api/calendars/${CAL}`)).json()); } catch { notify('Takvim yüklenemedi.'); }
+  };
+  useEffect(() => { load(); return () => window.clearInterval(timer.current); }, []);
+
+  const run = async (itemIds?: string[], onlyMissing = false) => {
+    if (!psConnected) { notify('Önce Photoshop eklentisini bağlayın.'); return; }
+    const provided = { price: price.trim() || undefined, kampanya: campaign || undefined, izin: permit || undefined };
+    const r = await (await fetch(`/api/calendars/${CAL}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemIds, onlyMissing, provided }) })).json();
+    if (!r.ok) { notify(r.error || 'Başlatılamadı.'); return; }
+    notify(`${r.total} tasarım üretiliyor.`);
+    window.clearInterval(timer.current);
+    timer.current = window.setInterval(async () => {
+      const j = await (await fetch(`/api/calendars/jobs/${r.jobId}`)).json();
+      setJob(j);
+      if (j.state !== 'running') { window.clearInterval(timer.current); load(); notify(j.state === 'done' ? 'Takvim üretimi bitti.' : `Durdu: ${j.error}`); }
+    }, 2000);
+  };
+
+  if (!plan) return <div className="text-xs text-zinc-400">Takvim yükleniyor…</div>;
+  const total = plan.jobs.length, done = plan.jobs.filter(j => j.done).length;
+  const byDate = new Map<string, Job[]>();
+  plan.jobs.forEach(j => byDate.set(j.date, [...(byDate.get(j.date) || []), j]));
+
+  return (
+    <div className="space-y-4 text-xs">
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+        <div className="text-sm font-semibold text-white">{plan.calendar.title}</div>
+        <div className="mt-1 text-zinc-400">{plan.calendar.rhythm}. Üretilen tasarımlar katmanlı PSD + PNG olarak çıktı klasörüne yazılır.</div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button onClick={() => run()} className="rounded-lg bg-indigo-600 px-3 py-2 font-semibold text-white hover:bg-indigo-500 cursor-pointer">Tüm ayı üret</button>
+          <button onClick={() => run(undefined, true)} className="rounded-lg bg-zinc-800 px-3 py-2 text-zinc-200 hover:bg-zinc-700 cursor-pointer">Yalnızca eksikleri üret</button>
+          <span className="text-zinc-400">{done}/{total} hazır · Marka klasöründe {plan.photoCount} fotoğraf{plan.brandReady ? '' : ' · Kale markası ilk üretimde oluşturulur'}</span>
+        </div>
+        {job && (
+          <div className="mt-3">
+            <div className="h-1.5 rounded bg-zinc-800"><div className="h-1.5 rounded bg-emerald-500" style={{ width: `${job.total ? (job.done / job.total) * 100 : 0}%` }} /></div>
+            <div className="mt-1 text-zinc-400">{job.done}/{job.total} · {job.state === 'running' ? 'üretiliyor' : job.state === 'done' ? 'bitti' : 'durdu'}{job.results.filter(r => !r.ok).length ? ` · ${job.results.filter(r => !r.ok).length} hata` : ''}</div>
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+        <div className="mb-2 font-semibold text-zinc-200">Onay bekleyen kalemler</div>
+        {plan.skipped.length === 0 ? <div className="text-zinc-400">Bekleyen kalem yok.</div> : (
+          <ul className="mb-3 list-disc pl-5 text-zinc-400">{plan.skipped.map(s => <li key={s.id}>{s.date} · {s.id} — {s.reason}</li>)}</ul>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <input value={price} onChange={e => setPrice(e.target.value)} placeholder="Kampanya fiyatı (örn. 499 TL)" className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none" />
+          <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={campaign} onChange={e => setCampaign(e.target.checked)} /> Kampanya onaylı</label>
+          <label className="flex items-center gap-1.5 text-zinc-300"><input type="checkbox" checked={permit} onChange={e => setPermit(e.target.checked)} /> Sponsorluk görseli izni var</label>
+        </div>
+      </div>
+
+      <div className="grid gap-2 md:grid-cols-2">
+        {[...byDate.entries()].map(([date, jobs]) => (
+          <div key={date} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
+            <div className="flex items-center justify-between"><span className="font-semibold text-zinc-100">{date}</span><span className="text-zinc-500">{plan.calendar.pillars[jobs[0].pillar]}</span></div>
+            <div className="mt-1 text-zinc-300">{jobs[0].copy.title}</div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300">{jobs[0].recipe}</span>
+              {jobs.map(j => <span key={j.format} className={`rounded px-1.5 py-0.5 ${j.done ? 'bg-emerald-900/50 text-emerald-300' : 'bg-zinc-800 text-zinc-400'}`}>{j.format}{j.done ? ' ✓' : ''}</span>)}
+              {jobs[0].heroName && <span className="text-zinc-500">foto: {jobs[0].heroName}</span>}
+              <button onClick={() => run([jobs[0].id])} className="ml-auto text-indigo-400 hover:underline cursor-pointer">üret</button>
+            </div>
+            {jobs.some(j => j.warnings.length > 0) && <div className="mt-1 text-amber-400">{jobs[0].warnings[0]}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getCalendar, planJobs, listCalendars } from '../services/calendar.mjs';
+import { buildOps, SEED_RECIPES } from '../services/ps/recipes.mjs';
+import { OPS } from '../services/ps/bridge.mjs';
+
+const cal = getCalendar('kale-2027-01');
+const brand = { id: 'kale-seyahat', name: 'Kale Seyahat', sector: 'Şehirlerarası Otobüs', primary_color: '#C8102E', accent_color: '#FFFFFF', font_family: 'Montserrat', website: 'https://www.kaleseyahat.com.tr' };
+
+test('takvim listelenir ve Ocak 2027 tarihlerine uyar', () => {
+  assert.equal(listCalendars()[0].id, 'kale-2027-01');
+  const ids = new Set();
+  for (const it of cal.items) {
+    assert.match(it.date, /^2027-01-\d\d$/);
+    assert.ok(!ids.has(it.id)); ids.add(it.id);
+    assert.ok(SEED_RECIPES.some(r => r.id === it.recipe), it.recipe);
+    assert.ok(it.copy.title && it.copy.cta);
+  }
+  const dows = cal.items.filter(i => i.date !== '2027-01-01').map(i => new Date(i.date + 'T12:00:00Z').getUTCDay());
+  assert.ok(dows.every(d => [1, 3, 5, 6].includes(d)), 'Pzt/Çar/Cum/Cmt ritmi');
+});
+
+test('aynı tarif ardışık iki gün üst üste kullanılmaz', () => {
+  for (let i = 1; i < cal.items.length; i++) assert.notEqual(cal.items[i].recipe + cal.items[i].pillar, cal.items[i - 1].recipe + cal.items[i - 1].pillar);
+});
+
+test('needs olan kalemler bilgi gelmeden atlanır, gelince üretilir', () => {
+  const a = planJobs(cal, {});
+  assert.ok(a.skipped.some(s => s.id === 'k12') && a.skipped.some(s => s.id === 'k16'));
+  assert.ok(!a.jobs.some(j => j.id === 'k12'));
+  const b = planJobs(cal, { provided: { price: '999 TL', kampanya: true, izin: true } });
+  assert.equal(b.skipped.length, 0);
+  assert.equal(b.jobs.find(j => j.id === 'k12').copy.price, '999 TL');
+});
+
+test('foto eşleşmesi marka klasöründen yapılır, yoksa uyarı verilir', () => {
+  const photos = [{ name: 'bursa-uludag-kis.jpg', fullPath: '/v/photos/bursa-uludag-kis.jpg' }];
+  const { jobs } = planJobs(cal, { photos, itemIds: ['k02'] });
+  assert.equal(jobs[0].heroImagePath, '/v/photos/bursa-uludag-kis.jpg');
+  const none = planJobs(cal, { photos: [], itemIds: ['k02'] }).jobs[0];
+  assert.ok(none.warnings.length);
+});
+
+test('her iş geçerli Photoshop işlemleri üretir (tüm formatlar)', () => {
+  const { jobs } = planJobs(cal, { provided: { price: '999 TL', kampanya: true, izin: true } });
+  assert.ok(jobs.length >= 25);
+  const bases = new Set(jobs.map(j => j.base)); assert.equal(bases.size, jobs.length);
+  for (const j of jobs) {
+    const ops = buildOps({ brand, copy: j.copy, format: j.format, recipeId: j.recipe, psdPath: '/tmp/a.psd', pngPath: '/tmp/a.png' });
+    for (const o of ops) assert.ok(OPS[o.op](o.args), `${j.id} ${j.format} ${o.op}`);
+    assert.ok(j.base.length <= 40, j.base);
+  }
+});
