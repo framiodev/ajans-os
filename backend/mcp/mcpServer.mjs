@@ -5,17 +5,32 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
-const BASE = `http://127.0.0.1:${process.env.AJANSOS_PORT || 4010}`;
+const PORTS = process.env.AJANSOS_PORT ? [Number(process.env.AJANSOS_PORT)] : [4190, 4010];
+let baseUrl = null;
 let token = null;
 
-async function api(path, body) {
-  if (!token) {
-    const info = await fetch(`${BASE}/api/ps/info`).then(r => r.json());
-    token = info.token;
+async function ensureConnection() {
+  if (baseUrl && token) return;
+  for (const p of PORTS) {
+    const candidate = `http://127.0.0.1:${p}`;
+    try {
+      const info = await fetch(`${candidate}/api/ps/info`, { signal: AbortSignal.timeout(2000) }).then(r => r.json());
+      if (info?.token) { baseUrl = candidate; token = info.token; return; }
+    } catch {}
   }
-  const r = await fetch(`${BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ajans-token': token }, body: JSON.stringify(body || {}) });
+  throw new Error('AjansOS uygulaması çalışmıyor (port 4190/4010 erişilemedi). Önce AjansOS Studio\'yu açın.');
+}
+
+async function api(path, body, method = 'POST') {
+  await ensureConnection();
+  const opts = { method, headers: { 'x-ajans-token': token } };
+  if (method !== 'GET') {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body || {});
+  }
+  const r = await fetch(`${baseUrl}${path}`, opts);
   const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
-  if (!j.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  if (method !== 'GET' && j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 }
 
@@ -82,6 +97,28 @@ export function buildServer() {
     args => run([{ op: 'layer.transform', args }]));
   server.registerTool('group_create', { description: 'Belirtilen katmanları bir grupta toplar.', inputSchema: { name: z.string().max(120), layers: z.array(z.string().max(120)).max(50), skipMissing: z.boolean().optional() } },
     args => run([{ op: 'group.create', args }]));
+  server.registerTool('brands_list', { description: 'AjansOS içindeki tüm markaları (renkler, font, ton, klasör) listeler.' }, async () => {
+    try { const list = await api('/api/brands', null, 'GET'); return text(JSON.stringify(list, null, 2)); } catch (e) { return fail(e); }
+  });
+  server.registerTool('fonts_list', { description: 'Photoshop\'ta yüklü fontları listeler (opsiyonel aile filtresi ile).', inputSchema: { family: z.string().max(120).optional() } }, async ({ family }) => {
+    try { const q = family ? `?family=${encodeURIComponent(family)}` : ''; const j = await api(`/api/ps/fonts${q}`, null, 'GET'); return text(JSON.stringify(j.fonts || j, null, 2)); } catch (e) { return fail(e); }
+  });
+  server.registerTool('recipe_generate', {
+    description: 'Seçilen marka, metin, tarif ve Photoshop Pro efektleriyle tek seferde katmanlı PSD + PNG üretir ve hijyen denetimini döner.',
+    inputSchema: {
+      brand_id: z.string().max(120),
+      format: z.enum(['post', 'story', 'square', 'linkedin']).optional(),
+      recipe: z.string().max(60).optional(),
+      heroImagePath: z.string().max(500).optional(),
+      copy: z.object({ eyebrow: z.string().optional(), title: z.string(), desc: z.string().optional(), cta: z.string().optional() }),
+      proEffects: z.object({ colorGrade: z.enum(['cinematic', 'warm', 'cool', 'high-contrast', 'none']).optional(), vignette: z.boolean().optional(), glowAccent: z.boolean().optional() }).optional()
+    }
+  }, async (args) => {
+    try {
+      const j = await api('/api/ps/generate', { ...args, autoQa: false });
+      return text(`PSD üretildi: ${j.psdPath}\nPNG: ${j.pngPath || 'yok'}\nTarif: ${j.recipe?.name || ''}\nHijyen: ${j.lint?.ok ? 'GEÇTİ' : 'HATALI'}\n${summarize({ name: j.recipe?.name, layers: j.layers })}`);
+    } catch (e) { return fail(e); }
+  });
   return server;
 }
 
