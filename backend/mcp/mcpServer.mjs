@@ -162,8 +162,8 @@ export function buildServer() {
           return {
             ...b,
             assets_dir: b.assets_dir || v.dir || '',
-            logos: (v.files?.logo || []).map(f => f.fullPath || f.path || f.name),
-            photos: (v.files?.photos || []).map(f => f.fullPath || f.path || f.name)
+            logos: (v.assets?.logo || []).map(f => f.fullPath || f.path || f.name),
+            photos: (v.assets?.photos || []).map(f => f.fullPath || f.path || f.name)
           };
         } catch { return b; }
       }));

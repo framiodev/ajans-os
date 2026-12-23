@@ -1,6 +1,6 @@
 {
   "name": "framiomedia-ajansos",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "description": "FramioMedia AjansOS Studio - Yapay Zeka Reklam Ajansi ve Adobe MCP",
   "author": "FramioMedia",
   "main": "electron/main.cjs",
@@ -39,6 +39,7 @@
       "electron/**/*",
       "backend/**/*",
       "plugins/**/*",
+      "ps-plugin/**/*",
       "mcp-servers/**/*",
       "design-memory/**/*",
       "frontend/dist/**/*",
