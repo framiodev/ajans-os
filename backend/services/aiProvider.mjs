@@ -55,7 +55,12 @@ export async function postJson(url, headers, body, { retries = 1, timeoutMs = 90
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
       if (res.ok) return await res.json();
-      lastErr = new Error(`HTTP ${res.status}`);
+      let detail = '';
+      try {
+        const errBody = await res.json();
+        detail = errBody?.error?.message || errBody?.message || '';
+      } catch {}
+      lastErr = new Error(detail ? `HTTP ${res.status}: ${String(detail).slice(0, 180)}` : `HTTP ${res.status}`);
       if (res.status !== 429 && res.status < 500) break;
     } catch (e) {
       lastErr = e;

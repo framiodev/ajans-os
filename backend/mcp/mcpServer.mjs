@@ -62,6 +62,26 @@ export function buildServer() {
     args => run([{ op: 'shape.ellipse', args }]));
   server.registerTool('layer_rename', { description: 'Katmanı yeniden adlandırır.', inputSchema: { from: z.string().max(120), to: z.string().max(120) } },
     args => run([{ op: 'layer.rename', args }]));
+  server.registerTool('layer_image', { description: 'Görseli belirtilen kutuya cover olarak yerleştirir.', inputSchema: { name: z.string().max(120), path: z.string().max(500), x: z.number(), y: z.number(), w: z.number(), h: z.number() } },
+    args => run([{ op: 'layer.image', args }]));
+  server.registerTool('shape_gradient', { description: 'Kanvası kaplayan sinematik gradyan/scrim katmanı ekler.', inputSchema: { name: z.string().max(120), color, angle: z.number().min(-360).max(360).optional(), opacityStart: z.number().min(0).max(100).optional(), opacityEnd: z.number().min(0).max(100).optional() } },
+    args => run([{ op: 'shape.gradient', args }]));
+  server.registerTool('layer_shadow', { description: 'Katmana yumuşak gölge (dropShadow) ekler.', inputSchema: { name: z.string().max(120), color: color.optional(), opacity: z.number().min(0).max(100).optional(), blur: z.number().min(0).max(250).optional(), distance: z.number().min(0).max(250).optional(), angle: z.number().min(-360).max(360).optional() } },
+    args => run([{ op: 'layer.shadow', args }]));
+  server.registerTool('layer_blend', { description: 'Katman karışım modunu (blend mode) ve opaklığını ayarlar.', inputSchema: { name: z.string().max(120), mode: z.enum(['normal', 'multiply', 'screen', 'overlay', 'softLight', 'hardLight', 'colorDodge', 'colorBurn', 'luminosity', 'color', 'darken', 'lighten']).optional(), opacity: z.number().min(0).max(100).optional(), fillOpacity: z.number().min(0).max(100).optional() } },
+    args => run([{ op: 'layer.blend', args }]));
+  server.registerTool('layer_style', { description: 'Katmana kontur (stroke), dış ışıma (outerGlow) veya renk kaplama ekler.', inputSchema: { name: z.string().max(120), stroke: z.object({ color, size: z.number().min(0.5).max(64), opacity: z.number().min(0).max(100).optional() }).optional(), outerGlow: z.object({ color, size: z.number().min(1).max(250), opacity: z.number().min(0).max(100).optional() }).optional(), colorOverlay: z.object({ color, opacity: z.number().min(0).max(100).optional() }).optional() } },
+    args => run([{ op: 'layer.style', args }]));
+  server.registerTool('layer_adjust', { description: 'Tahribatsız renk tonlama (Adjustment Layer) ekler.', inputSchema: { name: z.string().max(120), kind: z.enum(['brightnessContrast', 'hueSaturation', 'colorBalance']), brightness: z.number().optional(), contrast: z.number().optional(), hue: z.number().optional(), saturation: z.number().optional(), lightness: z.number().optional(), red: z.number().optional(), green: z.number().optional(), blue: z.number().optional() } },
+    args => run([{ op: 'layer.adjust', args }]));
+  server.registerTool('layer_filter', { description: 'Katmana Gaussian Blur veya Film Grain (addNoise) uygular.', inputSchema: { name: z.string().max(120), kind: z.enum(['gaussianBlur', 'addNoise']), radius: z.number().min(0.1).max(250).optional(), amount: z.number().min(0.1).max(100).optional() } },
+    args => run([{ op: 'layer.filter', args }]));
+  server.registerTool('layer_clip', { description: 'Katmanı bir altındaki katmana kırpma maskesi (clipping mask) yapar.', inputSchema: { name: z.string().max(120) } },
+    args => run([{ op: 'layer.clip', args }]));
+  server.registerTool('layer_transform', { description: 'Katmanı döndürür, ölçekler veya taşır.', inputSchema: { name: z.string().max(120), angle: z.number().optional(), scaleX: z.number().optional(), scaleY: z.number().optional(), dx: z.number().optional(), dy: z.number().optional() } },
+    args => run([{ op: 'layer.transform', args }]));
+  server.registerTool('group_create', { description: 'Belirtilen katmanları bir grupta toplar.', inputSchema: { name: z.string().max(120), layers: z.array(z.string().max(120)).max(50), skipMissing: z.boolean().optional() } },
+    args => run([{ op: 'group.create', args }]));
   return server;
 }
 

@@ -180,23 +180,33 @@ Türkçe yaz. Uydurma istatistik verme; gerçek sektör dinamiklerine ve görsel
 
   if (geminiKey) {
     const model = getModel('gemini_model', 'gemini-2.5-flash');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     try {
-      const data = await postJson(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        { 'x-goog-api-key': geminiKey },
-        {
-          contents: [{ parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { maxOutputTokens: 8000 }
-        }
-      );
+      const data = await postJson(url, { 'x-goog-api-key': geminiKey }, {
+        contents: [{ parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { maxOutputTokens: 8000 }
+      });
       logCost({ provider: 'google', model, input: data.usageMetadata?.promptTokenCount, output: data.usageMetadata?.candidatesTokenCount, purpose: 'brand_research' });
       const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('\n');
       const parsed = validateResearch(extractJson(text), { name: cleanName, sector, installedFonts });
       if (!parsed) throw new Error('yanıt şemaya uymuyor');
       return { mode: 'gemini_search', sources: extractGeminiSources(data), ...parsed };
     } catch (err) {
-      failures.push(`Gemini: ${err.message}`);
+      failures.push(`Gemini Search: ${err.message}`);
+      try {
+        const data = await postJson(url, { 'x-goog-api-key': geminiKey }, {
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8000 }
+        });
+        logCost({ provider: 'google', model, input: data.usageMetadata?.promptTokenCount, output: data.usageMetadata?.candidatesTokenCount, purpose: 'brand_research_std' });
+        const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('\n');
+        const parsed = validateResearch(extractJson(text), { name: cleanName, sector, installedFonts });
+        if (!parsed) throw new Error('yanıt şemaya uymuyor');
+        return { mode: 'gemini', sources: [], ...parsed };
+      } catch (err2) {
+        failures.push(`Gemini: ${err2.message}`);
+      }
     }
   }
 
