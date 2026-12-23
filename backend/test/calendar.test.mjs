@@ -129,12 +129,18 @@ test('kit hazırlığı: eksik materyali söyler, tam olunca geçer; sektöre ö
 
 test('serbest prompt: Türkçe açıklama, kompozisyon bölgesi, referans cümlesi ve sözlük', async () => {
   const { buildFreeBrief, roughTranslate } = await import('../services/sceneBrief.mjs');
-  assert.deepEqual(roughTranslate('karlı yol, çam ormanı, gün batımı').sort(), ['forest', 'pine', 'road', 'snowy', 'sunset'].sort());
+  const rt = roughTranslate('karlı yol, çam ormanı, gün batımı');
+  for (const k of ['winter', 'a winding asphalt mountain road', 'pine trees', 'dense forest']) assert.ok(rt.includes(k), k);
+  assert.ok(rt.some(x => /sunset/.test(x)));
   const a = buildFreeBrief({ description: 'karlı yol, gün batımı', format: 'story', recipe: 'foto-hero' });
   assert.match(a.prompt, /9:16/); assert.match(a.prompt, /lower 40%/); assert.match(a.prompt, /Scenery only/);
   const b = buildFreeBrief({ description: 'bir ürün çekimi', withVehicle: true, kit: { colors: { primary: '#1D4ED8' } } });
   assert.match(b.prompt, /reference photo/); assert.match(b.prompt, /#1D4ED8/);
   assert.equal(buildFreeBrief({ description: '  ' }), null);
+  // konuşma kalıbı kopyalanmaz; yer, mevsim ve araç için boş alan ayrıştırılır
+  const c = buildFreeBrief({ description: 'Uludağ manzarasında duran kendi çekimimiz için bir görsel gerekiyor. Kış manzarası olmalı.', recipe: 'foto-hero' });
+  assert.doesNotMatch(c.prompt, /gerekiyor|olmalı|çekimimiz/);
+  assert.match(c.prompt, /Mount Uludağ/); assert.match(c.prompt, /deep fresh snow/); assert.match(c.prompt, /empty, flat, clean paved area/);
 });
 
 test('görüntü analizi: logo açık/koyu/renkli ayrılır, fotoğraf yönü ve sakin bölge okunur', () => {
@@ -171,4 +177,17 @@ test('fotoğraf seçimi: sakin metin bölgesi ve uygun oran önde; kullanılmı�
   assert.ok([calm, calm2].includes(second.path) && second.path !== first.path);
   const reasons = pickHero([photos[0]], { format: 'post', recipe: 'foto-hero' }, new Map()).reasons;
   assert.ok(reasons.includes('metin bölgesi yoğun'));
+});
+
+test('sahne yönetmeni: anahtar yoksa null, varsa temiz prompt döner', async () => {
+  const { directScene } = await import('../services/aiPlanner.mjs');
+  const { db } = await import('../db.mjs');
+  const set = (k, v) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
+  set('claude_api_key', ''); set('gemini_api_key', '');
+  assert.equal(await directScene({ description: 'x', zone: 'z' }), null);
+  set('claude_api_key', 'sk-test');
+  const call = async (u, h, body) => ({ usage: {}, content: [{ type: 'text', text: '{"prompt":"A snowbound fir forest road.","notes":["ipucu"]}' }] });
+  const r = await directScene({ description: 'kış', zone: 'lower 40%', call });
+  assert.equal(r.prompt, 'A snowbound fir forest road.');
+  set('claude_api_key', '');
 });

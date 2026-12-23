@@ -44,51 +44,94 @@ export function buildSceneBrief({ item, format = 'post', recipe, brand = {} }) {
   };
 }
 
-// ---- Serbest metinden prompt: kullanıcı Türkçe anlatır, sistem kompozisyon kurallarıyla Firefly prompt'u üretir ----
-// Basit Türkçe→İngilizce sözlük (kök eşleşmesi). Tam çeviri değildir; Firefly Türkçe metni de anlar, o yüzden özgün cümle de prompt'ta kalır.
-const GLOSSARY = [
-  ['karlı', 'snowy'], ['kar', 'snow'], ['kış', 'winter'], ['yaz', 'summer'], ['sonbahar', 'autumn'], ['ilkbahar', 'spring'],
-  ['yol', 'road'], ['orman', 'forest'], ['çam', 'pine'], ['dağ', 'mountain'],
-  ['deniz', 'sea'], ['sahil', 'coast'], ['köprü', 'bridge'], ['şehir', 'city'], ['tarihi', 'historic'], ['gün batımı', 'sunset'],
-  ['gün doğumu', 'sunrise'], ['sabah', 'morning'], ['akşam', 'evening'], ['gece', 'night'], ['sis', 'fog'], ['yağmur', 'rain'],
-  ['güneşli', 'sunny'], ['bulutlu', 'cloudy'], ['aile', 'family'],
-  ['çocuk', 'child'], ['mutlu', 'happy'], ['tatil', 'holiday'], ['manzara', 'landscape'], ['yamaç', 'slope'],
-  ['göl', 'lake'], ['palmiye', 'palm trees'], ['gökyüzü', 'sky'], ['altın saat', 'golden hour'], ['drone', 'aerial drone view']
+// ---- Serbest metinden prompt: Türkçe anlatımı "sahne yönetmeni" gibi okur; konuyu ayıklar, mevsim/ışık/mekânı somut İngilizce tarife çevirir ----
+// Bu veri marka değil, dünya bilgisidir (mevsim, yer, hava). Yapay zekâ anahtarı varsa aiPlanner.directScene çok daha zengin prompt yazar.
+const W = w => `(^|[^\\p{L}])(${w})[\\p{L}]*`;
+const rx = (w, f = 'giu') => new RegExp(W(w), f);
+
+// Brief'in konusu olmayan konuşma kalıpları ("... için bir görsel gerekiyor", "... olmalı").
+const FILLER = [
+  /\b(kendi|bizim)\s+çekimimiz(i|in|le)?\b/giu, /için\s+(bir\s+)?(görsel|fotoğraf|resim|arka plan)[\p{L}]*\s*(gerekiyor|lazım|istiyorum|isteniyor|üret[\p{L}]*)?/giu,
+  /(^|[^\p{L}])(gerekiyor|lazım|istiyorum|istiyoruz|olmalı|olsun|olmasını istiyorum|yapar mısın|üret|oluştur)[\p{L}]*/giu
 ];
+const SEASONS = [
+  { k: 'kış|kar|buz|donmuş', en: 'winter', block: 'deep fresh snow covering the ground, the road shoulders and every branch, snow-laden fir and pine trees, light snowfall in the air, soft overcast winter light, cold blue-white color palette, no green foliage and no dry bare ground anywhere' },
+  { k: 'yaz|yazın', en: 'summer', block: 'lush green vegetation, clear blue sky with a few white clouds, warm bright sunlight, long soft shadows' },
+  { k: 'sonbahar|güz', en: 'autumn', block: 'trees in orange, red and golden foliage, fallen leaves on the ground, soft low golden light, light mist' },
+  { k: 'ilkbahar|bahar', en: 'spring', block: 'fresh light-green leaves, blooming flowers, soft clear morning light, a few wet patches on the ground' }
+];
+const TIMES = [
+  ['gün batımı|günbatımı|akşam üstü', 'at sunset, warm low orange light, long shadows'], ['gün doğumu|şafak', 'at sunrise, soft pink and golden light'],
+  ['altın saat', 'during golden hour, warm directional light'], ['gece', 'at night, deep blue sky, warm artificial lights glowing'],
+  ['sabah', 'in the early morning, soft clear light'], ['sis|sisli', 'with low drifting fog, muted atmospheric depth'], ['yağmur|yağmurlu', 'in light rain, wet reflective surfaces']
+];
+// Tanınmış yerler: gerçek görünümlerini tarif eder. Listede olmayan yer adı olduğu gibi (özel isim) korunur.
+const PLACES = [
+  ['uludağ', 'Mount Uludağ ski-resort area near Bursa, Turkey: a mountain road through dense fir and black-pine forest on steep slopes'],
+  ['kapadokya', 'Cappadocia, Turkey: soft tuff rock formations, fairy chimneys and cave houses'],
+  ['pamukkale', 'Pamukkale, Turkey: white travertine terraces'],
+  ['uzungöl', 'Uzungöl, Trabzon, Turkey: a mountain lake surrounded by green forested slopes and a small village'],
+  ['ağrı dağı', 'Mount Ararat, Turkey: a huge snow-capped volcanic peak rising over a high plateau'],
+  ['nemrut', 'Mount Nemrut, Turkey: ancient stone statue heads on a high summit'],
+  ['bodrum', 'Bodrum, Turkey: white houses, a castle and a blue bay'], ['antalya', 'Antalya coast, Turkey: turquoise sea and the Taurus mountains behind'],
+  ['istanbul|i̇stanbul', 'Istanbul, Turkey: the Bosphorus with historic skyline and minarets'], ['ankara', 'Ankara, Turkey: steppe hills and city skyline'],
+  ['izmir|i̇zmir', 'Izmir, Turkey: the Aegean bay and waterfront promenade'], ['bursa', 'Bursa, Turkey: historic city at the foot of Mount Uludağ'],
+  ['çanakkale', 'Çanakkale, Turkey: the Dardanelles strait and rolling green hills'], ['trabzon', 'Trabzon, Turkey: green Black Sea mountains with tea plantations'],
+  ['sapanca', 'Sapanca Lake, Turkey: calm lake framed by forested hills'], ['abant', 'Lake Abant, Turkey: a forest lake with dense woods']
+];
+const ELEMENTS = [
+  ['yol', 'a winding asphalt mountain road'], ['orman', 'dense forest'], ['çam', 'pine trees'], ['dağ', 'mountains'], ['deniz', 'the sea'], ['sahil', 'a coastline'],
+  ['köprü', 'a bridge'], ['göl', 'a lake'], ['yamaç', 'steep slopes'], ['palmiye', 'palm trees'], ['tarihi', 'historic stone architecture'], ['şehir', 'a city skyline'],
+  ['aile', 'a happy family far from the camera'], ['manzara', 'a wide landscape view'], ['drone', 'an aerial drone perspective']
+];
+const VEHICLE_HINT = /(araç|araba|otobüs|minibüs|duran|çekim)/iu;
+
 export function roughTranslate(tr) {
-  let t = ' ' + String(tr || '').toLocaleLowerCase('tr') + ' ';
+  const t = ' ' + String(tr || '').toLocaleLowerCase('tr') + ' ';
   const hits = [];
-  for (const [k, v] of GLOSSARY) {
-    const rx = new RegExp(`(^|[^\\p{L}])${k}[\\p{L}]*`, 'gu');
-    if (rx.test(t)) { hits.push(v); t = t.replace(rx, '$1 '); }
-  }
+  for (const [k, v] of [...PLACES, ...ELEMENTS, ...SEASONS.map(x => [x.k, x.en]), ...TIMES]) if (rx(k).test(t)) hits.push(v);
   return [...new Set(hits)];
+}
+export function cleanDescription(desc) {
+  let t = String(desc || '');
+  for (const f of FILLER) t = t.replace(f, '$1 ');
+  return t.replace(/\s+/g, ' ').replace(/[.,;\s]+$/g, '').trim();
 }
 
 export function buildFreeBrief({ description, format = 'post', recipe, withVehicle = false, kit = {}, brand = {} }) {
   const desc = String(description || '').trim().slice(0, 400);
   if (!desc) return null;
   const zone = TEXT_ZONE[recipe] || 'upper third of the frame';
-  const words = roughTranslate(desc);
+  const low = ' ' + desc.toLocaleLowerCase('tr') + ' ';
+  const place = PLACES.find(([k]) => rx(k).test(low))?.[1];
+  const season = SEASONS.find(s => rx(s.k).test(low));
+  const time = TIMES.find(([k]) => rx(k).test(low))?.[1];
+  const elements = ELEMENTS.filter(([k]) => rx(k).test(low)).map(x => x[1]);
+  const room = withVehicle || VEHICLE_HINT.test(desc); // sonradan gerçek araç fotoğrafı eklenecek mi
   const accent = (kit.colors?.primary || brand.primary_color || '').toUpperCase();
+  const scene = [place || (elements.length ? elements.join(', ') : cleanDescription(desc)), place && elements.length ? `with ${elements.join(', ')}` : '', time || ''].filter(Boolean).join(' ');
   const parts = [
-    `Photorealistic vertical photograph, ${ASPECT[format] || '4:5'}: ${desc}.`,
-    words.length ? `(Key elements: ${words.join(', ')}.)` : '',
+    `Photorealistic vertical photograph, ${ASPECT[format] || '4:5'}, shot on a full-frame camera with a 35mm lens, natural color, sharp detail.`,
+    `Scene: ${scene}.`,
+    season ? `Season and weather (very important, must be unmistakable): ${season.en}; ${season.block}.` : '',
+    room && !withVehicle ? 'Foreground: an empty, flat, clean paved area in the lower middle of the frame, camera at low height, so a real vehicle photo can be placed there afterwards. No vehicles in the scene.' : '',
     withVehicle
-      ? 'Use the attached reference photo for the main subject: keep its shape, colors, branding and logo exactly as in the reference; do not redesign or invent lettering. Realistic scale, perspective and ground contact shadows.'
-      : 'Scenery only: no vehicles, no people close to the camera.',
+      ? 'Use the attached reference photo for the main subject: keep its shape, colors, branding and logo exactly as in the reference; do not redesign or invent lettering. Place it naturally in this scene with realistic scale, perspective, ground contact shadows and lighting matching the scene.'
+      : (room ? '' : 'Scenery only: no vehicles, no people close to the camera.'),
     `Composition: leave the ${zone} calm, simple and uncluttered for overlaid text.${format === 'story' ? ' ' + STORY_NOTE : ''}`,
-    accent ? `Color mood: harmonize with the brand palette, accents near ${accent}.` : '',
-    'Natural light, high detail, no text, no watermark, no license plate visible, no extra logos.'
+    accent ? `Color mood: harmonize with the brand palette, subtle accents near ${accent}.` : '',
+    'No text, no watermark, no license plate, no extra logos, no power lines or pylons.'
   ].filter(Boolean);
+  const keys = [place && 'yer', season && 'mevsim', time && 'ışık', elements.length && 'öğeler'].filter(Boolean);
   return {
     format, aspect: ASPECT[format] || '4:5', size: SIZE[format] || SIZE.post, textZone: zone, withVehicle,
     prompt: parts.join(' '),
-    translatedKeys: words,
-    note: 'Prompt’taki İngilizce anahtar sözcükler basit bir sözlükten gelir. Firefly Türkçe cümleyi de anlar; sonuç tutmazsa cümleyi İngilizce yazıp tekrar deneyin.',
+    translatedKeys: [place, season?.en, time, ...elements].filter(Boolean),
+    note: `Çevrimdışı sahne yönetmeni: ${keys.length ? keys.join(', ') + ' ayrıştırıldı' : 'hiçbir tanınan öğe bulunamadı; cümle olduğu gibi kullanıldı'}. ` +
+      'Yapay zekâ anahtarı girerseniz prompt’u bir model sinematografi diliyle yazar (daha güçlü).',
     checklist: withVehicle
-      ? ['Ana nesnenin rengi, logosu ve yazıları referanstakiyle aynı mı?', 'Plaka okunmuyor mu?', 'Metin bölgesi sade mi?']
-      : ['Metin bölgesi sade mi?', 'Görselde yazı, logo ya da filigran yok mu?'],
+      ? ['Ana nesnenin rengi, logosu ve yazıları referanstakiyle aynı mı?', 'Plaka okunmuyor mu?', 'Mevsim/hava istediğiniz gibi mi?', 'Metin bölgesi sade mi?']
+      : ['Mevsim ve hava istediğiniz gibi mi?', 'Metin bölgesi sade mi?', 'Görselde yazı, logo ya da filigran yok mu?'],
     labelNote: 'Bu görsel yapay zekâ ile üretildi; paylaşırken yapay zekâ etiketini kullanın.'
   };
 }
