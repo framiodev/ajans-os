@@ -55,7 +55,7 @@ const FILLER = [
   /(^|[^\p{L}])(gerekiyor|lazım|istiyorum|istiyoruz|olmalı|olsun|olmasını istiyorum|yapar mısın|üret|oluştur)[\p{L}]*/giu
 ];
 const SEASONS = [
-  { k: 'kış|kar|buz|donmuş', en: 'winter', block: 'deep fresh snow covering the ground, the road shoulders and every branch, snow-laden fir and pine trees, light snowfall in the air, soft overcast winter light, cold blue-white color palette, no green foliage and no dry bare ground anywhere' },
+  { k: 'kış|kar|buz|donmuş', en: 'winter', block: 'deep fresh snow covering the ground, the road shoulders and every branch, snow-laden fir and pine trees, light snowfall in the air, cold blue-white color palette, no green foliage and no dry bare ground anywhere' },
   { k: 'yaz|yazın', en: 'summer', block: 'lush green vegetation, clear blue sky with a few white clouds, warm bright sunlight, long soft shadows' },
   { k: 'sonbahar|güz', en: 'autumn', block: 'trees in orange, red and golden foliage, fallen leaves on the ground, soft low golden light, light mist' },
   { k: 'ilkbahar|bahar', en: 'spring', block: 'fresh light-green leaves, blooming flowers, soft clear morning light, a few wet patches on the ground' }
@@ -86,6 +86,23 @@ const ELEMENTS = [
 ];
 const VEHICLE_HINT = /(araç|araba|otobüs|minibüs|duran|çekim)/iu;
 
+export const ANGLE_EN = {
+  'three-quarter-low': 'from a low three-quarter front view, camera at bumper height, slightly wide-angle lens, the vehicle angled toward the camera',
+  side: 'from a clean side profile, camera at mid-height, 85mm lens, the whole vehicle visible from end to end',
+  front: 'from a symmetrical straight-on front view, low camera, the vehicle centered',
+  rear: 'from a three-quarter rear view',
+  high: 'from a raised position looking slightly down at a three-quarter front angle',
+  wide: 'from a very low wide-angle front-corner view with strong perspective, the vehicle large in the frame'
+};
+export const LIGHT_EN = {
+  overcast: 'soft overcast diffused light',
+  golden: 'warm golden-hour low sun with a subtle rim light on the edges',
+  blue: 'blue-hour dusk light with headlights and interior lights switched on',
+  noon: 'bright clear daylight with crisp shadows',
+  dramatic: 'moody directional side light with long shadows'
+};
+export const MOTION_EN = { driving: 'the vehicle is driving along the road with subtle motion blur on the road and background while the vehicle stays sharp' };
+
 export function roughTranslate(tr) {
   const t = ' ' + String(tr || '').toLocaleLowerCase('tr') + ' ';
   const hits = [];
@@ -98,25 +115,33 @@ export function cleanDescription(desc) {
   return t.replace(/\s+/g, ' ').replace(/[.,;\s]+$/g, '').trim();
 }
 
-export function buildFreeBrief({ description, format = 'post', recipe, withVehicle = false, kit = {}, brand = {} }) {
-  const desc = String(description || '').trim().slice(0, 400);
-  if (!desc) return null;
-  const zone = TEXT_ZONE[recipe] || 'upper third of the frame';
+// Serbest metni yer/mevsim/ışık/öğe olarak ayrıştırıp somut İngilizce sahne tarifi döndürür.
+export function describeScene(desc) {
   const low = ' ' + desc.toLocaleLowerCase('tr') + ' ';
   const place = PLACES.find(([k]) => rx(k).test(low))?.[1];
   const season = SEASONS.find(s => rx(s.k).test(low));
   const time = TIMES.find(([k]) => rx(k).test(low))?.[1];
   const elements = ELEMENTS.filter(([k]) => rx(k).test(low)).map(x => x[1]);
-  const room = withVehicle || VEHICLE_HINT.test(desc); // sonradan gerçek araç fotoğrafı eklenecek mi
-  const accent = (kit.colors?.primary || brand.primary_color || '').toUpperCase();
   const scene = [place || (elements.length ? elements.join(', ') : cleanDescription(desc)), place && elements.length ? `with ${elements.join(', ')}` : '', time || ''].filter(Boolean).join(' ');
+  return { scene, season, time, place, elements, vehicleHint: VEHICLE_HINT.test(desc), seasonLine: season ? `Season and weather (very important, must be unmistakable): ${season.en}; ${season.block}.` : '' };
+}
+export const textZoneOf = recipe => TEXT_ZONE[recipe] || 'upper third of the frame';
+export const aspectOf = f => ASPECT[f] || '4:5';
+
+export function buildFreeBrief({ description, format = 'post', recipe, withVehicle = false, kit = {}, brand = {}, angle, light, motion }) {
+  const desc = String(description || '').trim().slice(0, 400);
+  if (!desc) return null;
+  const zone = TEXT_ZONE[recipe] || 'upper third of the frame';
+  const { scene, season, time, place, elements, vehicleHint, seasonLine } = describeScene(desc);
+  const room = withVehicle || vehicleHint; // sonradan gerçek araç fotoğrafı eklenecek mi
+  const accent = (kit.colors?.primary || brand.primary_color || '').toUpperCase();
   const parts = [
     `Photorealistic vertical photograph, ${ASPECT[format] || '4:5'}, shot on a full-frame camera with a 35mm lens, natural color, sharp detail.`,
     `Scene: ${scene}.`,
-    season ? `Season and weather (very important, must be unmistakable): ${season.en}; ${season.block}.` : '',
+    seasonLine,
     room && !withVehicle ? 'Foreground: an empty, flat, clean paved area in the lower middle of the frame, camera at low height, so a real vehicle photo can be placed there afterwards. No vehicles in the scene.' : '',
     withVehicle
-      ? 'Use the attached reference photo for the main subject: keep its shape, colors, branding and logo exactly as in the reference; do not redesign or invent lettering. Place it naturally in this scene with realistic scale, perspective, ground contact shadows and lighting matching the scene.'
+      ? `Use the attached reference photo only for the identity of the main subject: keep its shape, colors, branding and logo exactly, do not invent lettering. Do NOT keep the reference photo's camera angle, pose or background: re-photograph the subject ${ANGLE_EN[angle] || ANGLE_EN['three-quarter-low']}${light && LIGHT_EN[light] ? ', ' + LIGHT_EN[light] : ''}${motion === 'driving' ? ', ' + MOTION_EN.driving : ''}, with realistic scale, perspective, ground contact shadows and reflections matching the scene.`
       : (room ? '' : 'Scenery only: no vehicles, no people close to the camera.'),
     `Composition: leave the ${zone} calm, simple and uncluttered for overlaid text.${format === 'story' ? ' ' + STORY_NOTE : ''}`,
     accent ? `Color mood: harmonize with the brand palette, subtle accents near ${accent}.` : '',

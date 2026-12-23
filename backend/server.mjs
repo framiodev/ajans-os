@@ -24,6 +24,7 @@ import { safeFormat, safeSegment } from './security.mjs';
 import { buildFreeBrief } from './services/sceneBrief.mjs';
 import { planJobs, needsRefresh, normalizeCalendar } from './services/calendar.mjs';
 import { createCalendarStore } from './services/calendarStore.mjs';
+import { buildEditPrompt, generateWithGemini, saveGenerated, canGenerateImages, ANGLE_OPTIONS, LIGHT_OPTIONS } from './services/sceneEdit.mjs';
 import { planFromText, applyEdits } from './services/calendarPlanner.mjs';
 import { aiStatus, researchCalendar, tagPhoto, directScene } from './services/aiPlanner.mjs';
 
@@ -539,10 +540,10 @@ app.post('/api/ps/generate', async (req, res) => {
 // ---- İçerik takvimi ----
 // Serbest metinden Firefly prompt'u (tasarımda eksik görsel için)
 app.post('/api/prompts/scene', async (req, res) => {
-  const { description, format, recipe, withVehicle, brand_id } = req.body || {};
+  const { description, format, recipe, withVehicle, brand_id, angle, light, motion } = req.body || {};
   const row = brand_id ? brandRow(String(brand_id)) : null;
   const kit = row ? vault.readKit(brandVaultDir(row)) : {};
-  const brief = buildFreeBrief({ description, format: safeFormat(format), recipe: typeof recipe === 'string' ? recipe : undefined, withVehicle: !!withVehicle, kit, brand: row || {} });
+  const brief = buildFreeBrief({ description, format: safeFormat(format), recipe: typeof recipe === 'string' ? recipe : undefined, withVehicle: !!withVehicle, kit, brand: row || {}, angle, light, motion });
   if (!brief) return res.status(400).json({ ok: false, error: 'Ne istediğinizi yazın.' });
   let aiNote = '';
   try {
@@ -566,7 +567,28 @@ const manifestPath = base => path.join(OUTPUT_DIR, `${base}.json`);
 const readManifest = base => { try { return JSON.parse(fs.readFileSync(manifestPath(base), 'utf8')); } catch { return null; } };
 
 app.get('/api/calendars', (_req, res) => res.json(calendars.list()));
-app.get('/api/ai/status', (_req, res) => res.json(aiStatus()));
+app.get('/api/ai/status', (_req, res) => res.json({ ...aiStatus(), imageEdit: canGenerateImages(), angles: ANGLE_OPTIONS, lights: LIGHT_OPTIONS }));
+app.get('/api/brands/:id/photo-names', (req, res) => {
+  const row = brandRow(req.params.id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Marka bulunamadi' });
+  res.json({ ok: true, photos: vault.scan(brandVaultDir(row)).photos.map(p => p.name) });
+});
+// Referans fotoğrafı koruyup açı/ışık/ortamı değiştirerek yeni görsel üretir; sonucu markanın Üretilen klasörüne kaydeder.
+app.post('/api/brands/:id/scene/generate', async (req, res) => {
+  try {
+    const row = brandRow(req.params.id);
+    if (!row) return res.status(404).json({ ok: false, error: 'Marka bulunamadi' });
+    const { photo, description, angle, light, motion, format, recipe, itemId } = req.body || {};
+    const dir = brandVaultDir(row);
+    const ref = vault.scan(dir).photos.find(p => p.name === photo);
+    if (!ref) return res.status(400).json({ ok: false, error: 'Referans fotoğrafı seçin (Marka Merkezi > Fotoğraflar).' });
+    const fmt = safeFormat(format);
+    const prompt = buildEditPrompt({ description: String(description || '').slice(0, 400), angle, light, motion, format: fmt, recipe: typeof recipe === 'string' ? recipe : undefined });
+    const r = await generateWithGemini({ imagePath: ref.fullPath, prompt, format: fmt });
+    const saved = saveGenerated(dir, { itemId, format: fmt, buffer: r.buffer, mime: r.mime });
+    res.json({ ok: true, name: saved.name, mime: r.mime, image: `data:${r.mime};base64,${r.buffer.toString('base64')}`, prompt, note: r.text.slice(0, 200), labelNote: 'Bu görsel yapay zekâ ile üretildi; paylaşırken yapay zekâ etiketini kullanın.' });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); }
+});
 
 // Taslak: mode "text" (yazıdan, API'siz) ya da "ai" (araştıran yapay zekâ). Kaydetmez; kullanıcı onaylayınca POST /api/calendars ile kaydedilir.
 app.post('/api/calendars/draft', async (req, res) => {
