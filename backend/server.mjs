@@ -25,7 +25,7 @@ import { buildFreeBrief } from './services/sceneBrief.mjs';
 import { planJobs, needsRefresh, normalizeCalendar } from './services/calendar.mjs';
 import { createCalendarStore } from './services/calendarStore.mjs';
 import { planFromText, applyEdits } from './services/calendarPlanner.mjs';
-import { aiStatus, researchCalendar, tagPhoto } from './services/aiPlanner.mjs';
+import { aiStatus, researchCalendar, tagPhoto, directScene } from './services/aiPlanner.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.AJANSOS_DATA_DIR || path.resolve(__dirname, '../storage');
@@ -538,12 +538,23 @@ app.post('/api/ps/generate', async (req, res) => {
 
 // ---- İçerik takvimi ----
 // Serbest metinden Firefly prompt'u (tasarımda eksik görsel için)
-app.post('/api/prompts/scene', (req, res) => {
+app.post('/api/prompts/scene', async (req, res) => {
   const { description, format, recipe, withVehicle, brand_id } = req.body || {};
   const row = brand_id ? brandRow(String(brand_id)) : null;
   const kit = row ? vault.readKit(brandVaultDir(row)) : {};
   const brief = buildFreeBrief({ description, format: safeFormat(format), recipe: typeof recipe === 'string' ? recipe : undefined, withVehicle: !!withVehicle, kit, brand: row || {} });
   if (!brief) return res.status(400).json({ ok: false, error: 'Ne istediğinizi yazın.' });
+  let aiNote = '';
+  try {
+    const d = await directScene({ description, format: safeFormat(format), zone: brief.textZone, withVehicle: !!withVehicle, kit });
+    if (d) {
+      const tail = `Composition: leave the ${brief.textZone} calm, simple and uncluttered for overlaid text. No text, no watermark, no license plate, no extra logos.`;
+      brief.prompt = `Photorealistic vertical photograph, ${brief.aspect}. ${d.prompt} ${tail}`;
+      brief.note = 'Prompt, yapay zekâ sahne yönetmeni tarafından yazıldı.' + (d.notes.length ? ' ' + d.notes.join(' ') : '');
+      brief.byAi = true;
+    }
+  } catch (e) { aiNote = ` (Yapay zekâ yönetmeni çalışmadı: ${String(e.message).slice(0, 80)}; çevrimdışı sürüm kullanıldı.)`; }
+  if (aiNote) brief.note += aiNote;
   res.json({ ok: true, brief });
 });
 

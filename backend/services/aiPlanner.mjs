@@ -146,3 +146,32 @@ export async function tagPhoto(file, { call = postJson } = {}) {
   if (!j) return { ok: false, reason: 'Yanıt çözümlenemedi' };
   return { ok: true, tags: { subject: clip(j.subject, 80), tags: (Array.isArray(j.tags) ? j.tags : []).map(t => clip(t, 30)).filter(Boolean).slice(0, 12), hasTextOrLogo: !!j.has_text_or_logo, hasPlate: !!j.has_license_plate, peopleCloseUp: !!j.people_close_up } };
 }
+
+
+// ---- Sahne yönetmeni: Türkçe isteği, görsel üretim modeli için sinematografik İngilizce prompt'a çevirir ----
+export async function directScene({ description, format = 'post', zone, withVehicle, kit = {}, call = postJson }) {
+  const cKey = getSetting('claude_api_key'), gKey = getSetting('gemini_api_key');
+  if (!cKey && !gKey) return null;
+  const prompt = `You are a commercial photographer and art director writing a prompt for an image-generation model (Adobe Firefly).
+Client request (Turkish): """${clip(description, 500)}"""
+Format: ${format}. Text will be overlaid in this area, keep it calm and empty: ${zone}.
+${withVehicle ? 'A real reference photo of the main subject will be attached; describe how to place it in the scene.' : 'Scenery only, no vehicles unless asked. If the request implies a vehicle will be added later, leave a clear flat foreground area for it.'}
+${kit.tone ? 'Brand mood: ' + clip(kit.tone, 120) : ''}
+Rules: write ONE English paragraph of at most 120 words. Be concrete and visual: real-world location look (if a place is named, describe what it really looks like), season and weather made unmistakable (use positive descriptions of what is visible, e.g. snow cover on every surface, rather than negations), time of day and light quality, lens and camera height, foreground/midground/background, color palette. Never include text, logos, watermarks, license plates, power lines. Do not repeat the client's sentence.
+Return only JSON: {"prompt":"...","notes":["short Turkish tip, max 2"]}`;
+  let text = '';
+  if (cKey) {
+    const model = getModel('claude_model', 'claude-sonnet-5-5');
+    const d = await call('https://api.anthropic.com/v1/messages', { 'x-api-key': cKey, 'anthropic-version': '2023-06-01' }, { model, max_tokens: 700, messages: [{ role: 'user', content: prompt }] }, { timeoutMs: 60000, retries: 1 });
+    logCost({ provider: 'anthropic', model, input: d.usage?.input_tokens, output: d.usage?.output_tokens, purpose: 'scene-director', brandId: '' });
+    text = (d.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  } else {
+    const model = getModel('gemini_model', 'gemini-2.5-flash');
+    const d = await call(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': gKey }, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 700 } }, { timeoutMs: 60000, retries: 1 });
+    logCost({ provider: 'google', model, input: d.usageMetadata?.promptTokenCount, output: d.usageMetadata?.candidatesTokenCount, purpose: 'scene-director', brandId: '' });
+    text = d.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  }
+  const j = extractJson(text);
+  if (!j?.prompt || typeof j.prompt !== 'string') return null;
+  return { prompt: clip(j.prompt, 1200), notes: (Array.isArray(j.notes) ? j.notes : []).map(n => clip(n, 160)).slice(0, 2) };
+}
