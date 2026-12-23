@@ -10,6 +10,7 @@ const TEXT_ZONE = {
   'sehir-vurgu': 'upper 45% of the frame',
   'color-block': 'upper half of the frame',
   'editoryal-acik': 'upper third of the frame',
+  'zit-baslik': 'top 30% and bottom 25% of the frame (two large headlines sit there); keep the middle for the main subject',
   'kampanya-fiyat': 'upper half of the frame'
 };
 const STORY_NOTE = 'Keep the top 14% and bottom 20% free of important details (story UI safe area).';

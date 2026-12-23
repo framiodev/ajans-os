@@ -175,3 +175,16 @@ test('marka kiti: logo görseli Brand_Logo metninin yerine geçer, sonraki katma
   assert.equal(head.font, 'Montserrat');
   assert.equal(body.font, 'Inter');
 });
+
+test('zit-baslik: üst ve alt başlık çakışmaz, tüm formatlarda sığar', () => {
+  const r = SEED_RECIPES.find(x => x.id === 'zit-baslik');
+  const copy = { eyebrow: 'Anket', title: 'Bursa mı?', title2: 'İzmir mi?', desc: 'Bu hafta sonu rotan hangisi?', cta: 'Yorumla' };
+  for (const f of FORMATS) {
+    const ops = compile(r, copy, f, { heroImagePath: '/tmp/h.jpg' });
+    const e = ops.estimated;
+    assert.ok(e.Headline_H2, f);
+    assert.ok(e.Headline_H1.bottom <= e.Subcopy_Body.top, `${f}: H1/orta`);
+    assert.ok(e.CTA_Button.bottom <= e.Headline_H2.top, `${f}: etiket/alt başlık`);
+    for (const o of ops) assert.ok(OPS[o.op](o.args), `${f} ${o.op}`);
+  }
+});
